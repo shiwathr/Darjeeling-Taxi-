@@ -19,7 +19,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
 const SUPER_ADMIN_EMAIL = 'shiwathr@gmail.com';
-const WHATSAPP_NUMBER = '918207219672';
+const WHATSAPP_NUMBER = '918918843345';
 
 const VEHICLE_TYPES = [
     'Hatchback (WagonR / Alto / Celerio)',
@@ -999,7 +999,7 @@ function renderAdminWhatsAppToggle() {
     if (caption) {
         caption.textContent = isDriver
             ? 'Direct to selected driver (company fallback)'
-            : 'Sending bookings to Company (+91 82072 19672)';
+            : 'Sending bookings to Company (+91 89188 43345)';
     }
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'darjeeling-taxi-v20';
+const CACHE_NAME = 'darjeeling-taxi-v21';
 const APP_SHELL = [
     './',
     './index.html',

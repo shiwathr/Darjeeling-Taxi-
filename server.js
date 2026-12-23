@@ -33,7 +33,7 @@ const ALLOWED_SERVICES = new Set([
 const VERIFICATION_STATUSES = new Set(['pending', 'verified', 'rejected']);
 const TRIP_STATUSES = new Set(['open', 'assigned', 'accepted', 'in_progress', 'completed', 'cancelled']);
 const BOOKING_STATUSES = new Set(['pending', 'accepted', 'converted', 'rejected']);
-const COMPANY_WHATSAPP = '918207219672';
+const COMPANY_WHATSAPP = '918918843345';
 const WHATSAPP_MODES = new Set(['company', 'driver']);
 const DEFAULT_WHATSAPP_MODE = 'company';
 
@@ -585,7 +585,7 @@ app.patch('/api/admin/settings', requireSuperAdmin, async (req, res) => {
             action: 'whatsapp_routing',
             summary: bookingWhatsAppMode === 'driver'
                 ? 'Switched booking WhatsApp routing to DIRECT TO DRIVER'
-                : 'Switched booking WhatsApp routing to COMPANY WHATSAPP (+91 82072 19672)',
+                : 'Switched booking WhatsApp routing to COMPANY WHATSAPP (+91 89188 43345)',
             actorEmail: req.adminUser.email,
             entityId: 'dispatch'
         });
