@@ -12,8 +12,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="DarjeelingTaxi">
     
-    <!-- Optimized Manifest -->
-    <link rel="manifest" href='data:application/manifest+json,{"name":"Darjeeling Taxi Service","short_name":"DarjeelingTaxi","description":"Safe and Reliable Hill Transfers","start_url":"/index.html","scope":"/","display":"standalone","background_color":"#FDFDFD","theme_color":"#FFC801","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/1039/1039913.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}'>
+    <!-- Web App Manifest -->
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/1039/1039913.png">
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -30,10 +31,17 @@
             -webkit-tap-highlight-color: transparent;
             overflow-x: hidden;
         }
+        input, textarea { user-select: text; }
         
         .bg-yellow-brand { background-color: #FFC801; }
         .text-yellow-brand { color: #FFC801; }
         
+        .glass-pill {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
         .card-shadow {
             box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);
         }
@@ -102,9 +110,15 @@
 
         #toast {
             transition: all 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55);
-            transform: translateY(150%) translateX(-50%);
+            transform: translateY(calc(100% + 7rem)) translateX(-50%);
+            opacity: 0;
+            pointer-events: none;
         }
-        #toast.show { transform: translateY(0) translateX(-50%); }
+        #toast.show {
+            transform: translateY(0) translateX(-50%);
+            opacity: 1;
+            pointer-events: auto;
+        }
 
         #pwa-modal {
             transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
@@ -135,7 +149,7 @@
         <div id="pwa-modal" onclick="event.stopPropagation()" class="fixed bottom-0 left-0 right-0 bg-white rounded-t-[3rem] p-8 shadow-2xl flex flex-col items-center text-center">
             <div class="w-16 h-1.5 bg-slate-100 rounded-full mb-8"></div>
             <div class="w-20 h-20 bg-yellow-brand rounded-3xl flex items-center justify-center mb-6 shadow-xl shadow-yellow-400/30">
-                <i data-lucide="taxi" class="w-10 h-10 text-black"></i>
+                <i data-lucide="car-taxi-front" class="w-10 h-10 text-black"></i>
             </div>
             <h2 id="pwa-title" class="text-2xl font-black text-slate-900 mb-2">Install App</h2>
             <p id="pwa-desc" class="text-slate-500 text-sm mb-8 px-4">Get the best experience by installing Darjeeling Taxi on your home screen.</p>
@@ -170,7 +184,7 @@
     <aside id="sidebar-menu" class="fixed top-0 left-0 bottom-0 w-72 bg-white z-[70] shadow-2xl flex flex-col text-left">
         <div class="p-8 border-b border-gray-100 flex items-center justify-between w-full text-left">
             <div class="flex items-center gap-2">
-                <i data-lucide="taxi" class="text-yellow-brand w-6 h-6"></i>
+                <i data-lucide="car-taxi-front" class="text-yellow-brand w-6 h-6"></i>
                 <span class="font-bold text-lg tracking-tight">Darjeelingtaxi</span>
             </div>
             <button onclick="toggleMenu()" class="w-8 h-8 flex items-center justify-center rounded-full bg-gray-50 text-slate-400 tap-scale">
@@ -208,7 +222,7 @@
         
         <div class="p-8 border-t border-gray-100 text-left">
             <p class="text-[10px] text-slate-400 uppercase font-black tracking-widest mb-4">Official Dispatch</p>
-            <a href="tel:918207219672" class="flex items-center gap-3 text-sm font-bold text-slate-900">
+            <a href="tel:+918207219672" class="flex items-center gap-3 text-sm font-bold text-slate-900">
                 <div class="w-8 h-8 bg-yellow-brand rounded-full flex items-center justify-center text-black">
                     <i data-lucide="phone" class="w-4 h-4 fill-current"></i>
                 </div>
@@ -377,20 +391,20 @@
         <div id="page-help" class="page-hidden page-content px-4 pt-6 min-h-[70vh] text-left text-left">
             <h2 class="text-2xl font-black text-slate-900 px-2 mb-8 text-left">Help & Support</h2>
             <div class="space-y-4 pb-20 text-left text-left">
-                <a href="tel:918207219672" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale block text-left">
+                <a href="tel:+918207219672" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale block text-left">
                     <div class="w-14 h-14 bg-yellow-brand rounded-2xl flex items-center justify-center text-black shadow-md text-black text-black"><i data-lucide="phone-call" class="w-8 h-8 text-black text-black text-black"></i></div>
                     <div class="text-left text-left text-left text-left text-left"><h3 class="font-bold text-slate-800 text-left">Direct Call</h3><p class="text-sm font-black text-slate-900 text-left">+91 82072 19672</p></div>
                 </a>
-                <a href="https://maps.app.goo.gl/VGrfDdzLziDBUyLP9" target="_blank" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale block text-left">
-                    <div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-white shadow-md text-white text-white"><i data-lucide="map-pin" class="w-8 h-8 text-white text-white text-white"></i></div>
-                    <div class="text-left text-left text-left text-left text-left"><h3 class="font-bold text-slate-800 text-left text-left text-left text-left">Find Us</h3><p class="text-xs font-bold text-slate-400 uppercase text-left">Open Google Maps</p></div>
+                <a href="https://maps.app.goo.gl/VGrfDdzLziDBUyLP9" target="_blank" rel="noopener noreferrer" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale block text-left">
+                    <div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 shadow-md"><i data-lucide="map-pin" class="w-8 h-8"></i></div>
+                    <div class="text-left"><h3 class="font-bold text-slate-800">Find Us</h3><p class="text-xs font-bold text-slate-400 uppercase">Open Google Maps</p></div>
                 </a>
             </div>
         </div>
     </main>
 
     <!-- Footer -->
-    <footer class="bg-slate-950 text-slate-400 py-16 px-6 text-center border-t border-white/5 mt-12 text-left">
+    <footer class="bg-slate-950 text-slate-400 py-16 px-6 text-center border-t border-white/5 mt-12">
         <div class="max-w-7xl mx-auto text-center text-center">
             <div class="text-2xl font-bold font-serif text-white mb-2 uppercase tracking-tight text-center">Darjeeling taxi service</div>
             <p class="text-[10px] font-black text-slate-500 uppercase tracking-[0.3em] mb-6 text-center">Safe. Reliable. Everywhere.</p>
@@ -420,6 +434,11 @@
         let currentSlideIdx = 0;
         const slides = document.querySelectorAll('.carousel-slide');
         const dots = document.querySelectorAll('.carousel-dot');
+        let carouselTimer;
+        function startCarousel() {
+            clearInterval(carouselTimer);
+            carouselTimer = setInterval(() => { setSlide((currentSlideIdx + 1) % slides.length); }, 5000);
+        }
         function setSlide(index) {
             if(!slides[index]) return;
             slides[currentSlideIdx].classList.remove('active');
@@ -429,8 +448,9 @@
             slides[currentSlideIdx].classList.add('active');
             dots[currentSlideIdx].classList.replace('w-2', 'w-8');
             dots[currentSlideIdx].classList.replace('bg-white/40', 'bg-white');
+            startCarousel();
         }
-        setInterval(() => { setSlide((currentSlideIdx + 1) % slides.length); }, 5000);
+        startCarousel();
 
         // --- PWA LOGIC ---
         let deferredPrompt;
@@ -480,9 +500,7 @@
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                const swCode = `const CACHE_NAME = 'v10'; self.addEventListener('install', e => self.skipWaiting()); self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));`;
-                const blob = new Blob([swCode], { type: 'application/javascript' });
-                navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(console.error);
+                navigator.serviceWorker.register('./sw.js').catch(console.error);
             });
         }
 
@@ -490,15 +508,25 @@
         function shareApp() {
             if (navigator.share) {
                 navigator.share({ title: 'Darjeelingtaxi Service', text: 'Book safe taxi rides in Darjeeling!', url: window.location.href }).catch(console.error);
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(window.location.href)
+                    .then(() => showToast("Link copied!"))
+                    .catch(() => showToast("Could not copy link", "error"));
             } else {
-                showToast("Link copied!");
-                const el = document.createElement('textarea'); el.value = window.location.href; document.body.appendChild(el); el.select(); document.execCommand('copy'); document.body.removeChild(el);
+                const el = document.createElement('textarea');
+                el.value = window.location.href;
+                document.body.appendChild(el);
+                el.select();
+                const copied = document.execCommand('copy');
+                document.body.removeChild(el);
+                showToast(copied ? "Link copied!" : "Could not copy link", copied ? "info" : "error");
             }
         }
 
         // --- APP LOGIC ---
         lucide.createIcons();
         const WHATSAPP_NUMBER = "918207219672";
+        let toastTimer;
 
         function showToast(message, type = 'info') {
             const toast = document.getElementById('toast');
@@ -506,7 +534,8 @@
             if (type === 'error') document.getElementById('toast-icon').className = 'w-10 h-10 rounded-full bg-red-500 flex items-center justify-center text-white';
             else document.getElementById('toast-icon').className = 'w-10 h-10 rounded-full bg-yellow-brand flex items-center justify-center text-black';
             toast.classList.add('show');
-            setTimeout(() => { toast.classList.remove('show'); }, 3000);
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { toast.classList.remove('show'); }, 3000);
         }
 
         function toggleMenu() {
@@ -545,14 +574,14 @@
         }
 
         function submitToWhatsApp() {
-            const name = document.getElementById('cust-name').value;
-            const pickup = document.getElementById('pickup-loc').value;
-            const drop = document.getElementById('drop-loc').value;
-            const date = document.getElementById('ride-date').value;
-            const time = document.getElementById('ride-time').value;
+            const name = document.getElementById('cust-name').value.trim();
+            const pickup = document.getElementById('pickup-loc').value.trim();
+            const drop = document.getElementById('drop-loc').value.trim();
+            const date = document.getElementById('ride-date').value || 'Not specified';
+            const time = document.getElementById('ride-time').value || 'Not specified';
             if (!name || !pickup || !drop) { showToast("Fill all details!", "error"); return; }
             const msg = `*TAXI BOOKING*\n👤 Name: ${name}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}\n📅 Date: ${date}\n🕒 Time: ${time}\n--------------------------\nHello, I want to book a ride.`;
-            window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank');
+            window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
         }
 
         const renderLists = () => {
@@ -579,20 +608,18 @@
                 { name: 'Grocery Store', dest: 'Market', icon: 'shopping-cart', bg: 'bg-emerald-50', text: 'text-emerald-600' },
                 { name: 'Restaurant Drop', dest: 'Cafe', icon: 'utensils', bg: 'bg-pink-50', text: 'text-pink-600' }
             ];
-            document.getElementById('sightseeing-container').innerHTML = sightseeing.map(s => `<div onclick="bookService('${s.name}', 'Darjeeling Town')" class="relative h-48 rounded-[2.5rem] overflow-hidden card-shadow tap-scale cursor-pointer bg-slate-200"><img src="${s.img}" class="w-full h-full object-cover"><div class="absolute inset-0 bg-gradient-to-t from-slate-900/90 to-transparent"></div><div class="absolute bottom-6 left-6 right-6 flex justify-between items-end"><div class="text-left"><span class="glass-pill px-3 py-1 rounded-full text-[9px] font-black uppercase text-yellow-600 mb-1 inline-block">${s.sub}</span><h3 class="text-white text-xl font-bold">${s.name}</h3></div><div class="w-10 h-10 bg-yellow-brand rounded-full flex items-center justify-center text-black shadow-lg"><i data-lucide="arrow-right" class="w-5 h-5"></i></div></div></div>`).join('');
-            document.getElementById('transfers-container').innerHTML = transfers.map(t => `<div onclick="bookService('${t.name}', 'Darjeeling Town')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex flex-col items-center text-center gap-3 tap-scale group transition-all cursor-pointer text-blue-600"><div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition-colors text-blue-600 text-blue-600"><i data-lucide="${t.icon}" class="w-8 h-8 text-blue-600"></i></div><h3 class="font-bold text-sm text-slate-800 text-center">${t.name}</h3></div>`).join('');
-            document.getElementById('hyperlocal-container').innerHTML = locals.map(l => `<div onclick="bookService('${l.dest}', 'Current Location')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale group cursor-pointer text-left"><div class="w-14 h-14 ${l.bg} rounded-2xl flex items-center justify-center ${l.text} text-left text-left text-left"><i data-lucide="${l.icon}" class="w-8 h-8 text-left text-left text-left"></i></div><div class="text-left text-left text-left text-left text-left text-left text-left text-left text-left text-left text-left text-left text-left"><h3 class="font-bold text-slate-800">${l.name}</h3><p class="text-[10px] text-slate-400 uppercase font-bold text-left">Town Transfer</p></div></div>`).join('');
+            document.getElementById('sightseeing-container').innerHTML = sightseeing.map(s => `<div onclick="bookService('${s.name}', 'Darjeeling Town')" class="relative h-48 rounded-[2.5rem] overflow-hidden card-shadow tap-scale cursor-pointer bg-slate-200"><img src="${s.img}" alt="${s.name}" class="w-full h-full object-cover"><div class="absolute inset-0 bg-gradient-to-t from-slate-900/90 to-transparent"></div><div class="absolute bottom-6 left-6 right-6 flex justify-between items-end"><div class="text-left"><span class="glass-pill px-3 py-1 rounded-full text-[9px] font-black uppercase text-yellow-700 mb-1 inline-block">${s.sub}</span><h3 class="text-white text-xl font-bold">${s.name}</h3></div><div class="w-10 h-10 bg-yellow-brand rounded-full flex items-center justify-center text-black shadow-lg"><i data-lucide="arrow-right" class="w-5 h-5"></i></div></div></div>`).join('');
+            document.getElementById('transfers-container').innerHTML = transfers.map(t => `<div onclick="bookService('${t.name}', 'Darjeeling Town')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex flex-col items-center text-center gap-3 tap-scale group transition-all cursor-pointer text-blue-600"><div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 group-hover:bg-blue-500 group-hover:text-white transition-colors"><i data-lucide="${t.icon}" class="w-8 h-8"></i></div><h3 class="font-bold text-sm text-slate-800 text-center">${t.name}</h3></div>`).join('');
+            document.getElementById('hyperlocal-container').innerHTML = locals.map(l => `<div onclick="bookService('${l.dest}', 'Current Location')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-5 tap-scale group cursor-pointer text-left"><div class="w-14 h-14 ${l.bg} rounded-2xl flex items-center justify-center ${l.text}"><i data-lucide="${l.icon}" class="w-8 h-8"></i></div><div class="text-left"><h3 class="font-bold text-slate-800">${l.name}</h3><p class="text-[10px] text-slate-400 uppercase font-bold">Town Transfer</p></div></div>`).join('');
             lucide.createIcons();
         };
 
-        window.onload = () => {
+        document.addEventListener('DOMContentLoaded', () => {
             renderLists();
             const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
             document.getElementById('ride-date').value = tomorrow.toISOString().split('T')[0];
             document.getElementById('ride-time').value = "09:00";
-            document.body.style.opacity = '0';
-            setTimeout(() => { document.body.style.transition = 'opacity 0.5s ease'; document.body.style.opacity = '1'; }, 100);
-        };
+        });
     </script>
 </body>
 </html>

@@ -1,0 +1,18 @@
+{
+  "name": "Darjeeling Taxi Service",
+  "short_name": "DarjeelingTaxi",
+  "description": "Safe and Reliable Hill Transfers",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FDFDFD",
+  "theme_color": "#FFC801",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1039/1039913.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
