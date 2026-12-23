@@ -211,20 +211,81 @@ async function fetchAndDrawRoute() {
     }
 }
 
-async function reverseGeocode(lng, lat) {
-    if (!mapState.token) return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    try {
-        const url = `https://api.mapbox.com/search/geocode/v6/reverse?longitude=${lng}&latitude=${lat}&limit=1&access_token=${encodeURIComponent(mapState.token)}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Reverse HTTP ' + res.status);
-        const data = await res.json();
-        const feat = data.features && data.features[0];
-        const props = feat?.properties;
-        const label = props?.name_preferred || props?.name || props?.full_address;
-        return label ? String(label).slice(0, 120) : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    } catch {
-        return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+function haversineKm(lat1, lng1, lat2, lng2) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function nearestLandmarkLabel(lng, lat) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const lm of DARJEELING_LANDMARKS) {
+        const d = haversineKm(lat, lng, lm.lat, lm.lng);
+        if (d < bestDist) {
+            bestDist = d;
+            best = lm;
+        }
     }
+    if (best && bestDist <= 0.25) return best.name;
+    if (best && bestDist <= 2.5) return `Near ${best.name}`;
+    return 'Current Location';
+}
+
+function formatNominatimLabel(data) {
+    if (!data) return '';
+    const a = data.address || {};
+    const primary = data.name || a.road || a.pedestrian || a.neighbourhood || a.suburb || a.hamlet || a.village || a.town || a.city;
+    const area = a.suburb || a.town || a.city || a.county || a.state_district;
+    if (primary && area && primary.toLowerCase() !== area.toLowerCase()) {
+        return `${primary}, ${area}`.slice(0, 120);
+    }
+    if (primary) return String(primary).slice(0, 120);
+    if (data.display_name) {
+        return String(data.display_name).split(',').slice(0, 3).join(', ').trim().slice(0, 120);
+    }
+    return '';
+}
+
+async function reverseGeocode(lng, lat) {
+    // 1. Try Mapbox Reverse Geocoding when token is configured
+    if (mapState.token) {
+        try {
+            const url = `https://api.mapbox.com/search/geocode/v6/reverse?longitude=${lng}&latitude=${lat}&limit=1&access_token=${encodeURIComponent(mapState.token)}`;
+            const res = await fetch(url);
+            if (res.ok) {
+                const data = await res.json();
+                const feat = data.features && data.features[0];
+                const props = feat?.properties;
+                const name = props?.name_preferred || props?.name;
+                const place = props?.context?.place?.name || props?.context?.locality?.name;
+                const label = (name && place && !String(name).toLowerCase().includes(String(place).toLowerCase()))
+                    ? `${name}, ${place}`
+                    : (name || props?.full_address);
+                if (label && !/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(String(label).trim())) {
+                    return String(label).slice(0, 120);
+                }
+            }
+        } catch { /* fall through to Nominatim */ }
+    }
+
+    // 2. Fallback to OpenStreetMap Nominatim (works even without Mapbox token)
+    try {
+        const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=17&addressdetails=1`;
+        const res = await fetch(nomUrl, { headers: { 'Accept-Language': 'en' } });
+        if (res.ok) {
+            const data = await res.json();
+            const label = formatNominatimLabel(data);
+            if (label) return label;
+        }
+    } catch { /* fall through to landmark fallback */ }
+
+    // 3. Offline / final fallback: nearest known landmark or generic label (never raw coordinates)
+    return nearestLandmarkLabel(lng, lat);
 }
 
 async function forwardGeocodeOne(query) {
@@ -258,13 +319,14 @@ function useCurrentLocationForPickup() {
         notifyMap('Location not supported on this device', 'error');
         return;
     }
-    notifyMap('Finding your location...');
+    notifyMap('Detecting your location...');
     navigator.geolocation.getCurrentPosition(
         async (pos) => {
             const { latitude: lat, longitude: lng } = pos.coords;
             setMapPickMode('pickup');
             await setBookingPoint('pickup', { lng, lat }, true);
-            notifyMap('Pickup set to your GPS location');
+            const detectedName = mapState.pickup?.label || 'Current Location';
+            notifyMap(`Pickup set: ${detectedName}`);
         },
         () => notifyMap('Allow location permission to use GPS', 'error'),
         { enableHighAccuracy: true, timeout: 10000 }
