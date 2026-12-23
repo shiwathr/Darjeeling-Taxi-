@@ -3,18 +3,20 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Darjeelingtaxi service | Safe, Reliable, Everywhere</title>
     
-    <!-- PWA Meta Tags -->
+    <!-- PWA & iOS Web App Meta Tags -->
     <meta name="theme-color" content="#FFC801">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="DarjeelingTaxi">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
     
     <!-- Web App Manifest -->
     <link rel="manifest" href="./manifest.json">
-    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/1039/1039913.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -135,24 +137,28 @@
             100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
         }
         .fab-pulse { animation: custom-pulse 2s infinite; }
+
+        /* iOS Safe Area Support (notch / Dynamic Island / Home Indicator) */
+        .safe-top { padding-top: max(1rem, env(safe-area-inset-top)); }
+        .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+        .safe-fab { bottom: calc(6rem + env(safe-area-inset-bottom)); }
+        .safe-toast { bottom: calc(6rem + env(safe-area-inset-bottom)); }
     </style>
 </head>
 <body class="pb-24 lg:pb-0 text-slate-800">
 
     <!-- Floating WhatsApp Button -->
-    <a href="https://wa.me/918207219672" target="_blank" class="fixed bottom-24 right-6 w-14 h-14 bg-green-500 rounded-full flex items-center justify-center text-white shadow-2xl z-40 tap-scale fab-pulse">
+    <a href="https://wa.me/918207219672" target="_blank" rel="noopener noreferrer" class="fixed safe-fab right-6 w-14 h-14 bg-green-500 rounded-full flex items-center justify-center text-white shadow-2xl z-40 tap-scale fab-pulse">
         <i data-lucide="message-circle" class="w-7 h-7 fill-current"></i>
     </a>
 
     <!-- PWA Install Modal -->
     <div id="pwa-overlay" onclick="dismissPWAModal()" class="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] hidden opacity-0 transition-opacity duration-500 text-left">
-        <div id="pwa-modal" onclick="event.stopPropagation()" class="fixed bottom-0 left-0 right-0 bg-white rounded-t-[3rem] p-8 shadow-2xl flex flex-col items-center text-center">
-            <div class="w-16 h-1.5 bg-slate-100 rounded-full mb-8"></div>
-            <div class="w-20 h-20 bg-yellow-brand rounded-3xl flex items-center justify-center mb-6 shadow-xl shadow-yellow-400/30">
-                <i data-lucide="car-taxi-front" class="w-10 h-10 text-black"></i>
-            </div>
+        <div id="pwa-modal" onclick="event.stopPropagation()" class="fixed bottom-0 left-0 right-0 bg-white rounded-t-[3rem] px-8 pt-8 safe-bottom shadow-2xl flex flex-col items-center text-center">
+            <div class="w-16 h-1.5 bg-slate-100 rounded-full mb-6"></div>
+            <img src="./icons/apple-touch-icon.png" alt="Darjeeling Taxi App Icon" class="w-20 h-20 rounded-[1.4rem] mb-5 shadow-xl shadow-yellow-400/30">
             <h2 id="pwa-title" class="text-2xl font-black text-slate-900 mb-2">Install App</h2>
-            <p id="pwa-desc" class="text-slate-500 text-sm mb-8 px-4">Get the best experience by installing Darjeeling Taxi on your home screen.</p>
+            <p id="pwa-desc" class="text-slate-500 text-sm mb-6 px-4">Get the best experience by installing Darjeeling Taxi on your home screen.</p>
             
             <div id="android-install-ui" class="w-full">
                 <button id="android-confirm-btn" onclick="triggerPWAInstall()" class="w-full bg-yellow-brand text-black py-5 rounded-2xl font-black uppercase tracking-widest shadow-lg tap-scale mb-4">
@@ -160,17 +166,22 @@
                 </button>
             </div>
             
-            <div id="ios-install-ui" class="hidden w-full space-y-4">
-                <div class="bg-slate-50 p-5 rounded-2xl text-left border border-slate-100">
-                    <p class="text-xs font-bold text-slate-700 mb-3 flex items-center gap-3">
-                        <span class="w-6 h-6 bg-slate-200 rounded-full flex items-center justify-center text-[10px]">1</span>
-                        Tap the <i data-lucide="share" class="w-4 h-4 text-blue-500"></i> 'Share' button
+            <div id="ios-install-ui" class="hidden w-full space-y-3">
+                <div class="bg-slate-50 p-5 rounded-2xl text-left border border-slate-100 space-y-3">
+                    <p class="text-xs font-bold text-slate-700 flex items-center gap-3">
+                        <span class="w-6 h-6 shrink-0 bg-slate-200 rounded-full flex items-center justify-center text-[10px]">1</span>
+                        <span>Tap the <i data-lucide="share" class="w-4 h-4 text-blue-500 inline -mt-0.5"></i> <strong>Share</strong> button in your browser bar</span>
                     </p>
                     <p class="text-xs font-bold text-slate-700 flex items-center gap-3">
-                        <span class="w-6 h-6 bg-slate-200 rounded-full flex items-center justify-center text-[10px]">2</span>
-                        Select <i data-lucide="plus-square" class="w-4 h-4 text-slate-900"></i> 'Add to Home Screen'
+                        <span class="w-6 h-6 shrink-0 bg-slate-200 rounded-full flex items-center justify-center text-[10px]">2</span>
+                        <span>Scroll and select <i data-lucide="plus-square" class="w-4 h-4 text-slate-900 inline -mt-0.5"></i> <strong>Add to Home Screen</strong></span>
+                    </p>
+                    <p class="text-xs font-bold text-slate-700 flex items-center gap-3">
+                        <span class="w-6 h-6 shrink-0 bg-slate-200 rounded-full flex items-center justify-center text-[10px]">3</span>
+                        <span>Tap <strong>Add</strong> in the top-right corner</span>
                     </p>
                 </div>
+                <p id="ios-browser-note" class="text-[11px] text-slate-400 font-medium px-2">Open in <strong>Safari</strong> for the best full-screen Home Screen experience.</p>
             </div>
 
             <button onclick="dismissPWAModal()" class="mt-4 text-slate-400 font-bold text-xs uppercase tracking-widest py-2">Close</button>
@@ -182,7 +193,7 @@
     
     <!-- Sidebar -->
     <aside id="sidebar-menu" class="fixed top-0 left-0 bottom-0 w-72 bg-white z-[70] shadow-2xl flex flex-col text-left">
-        <div class="p-8 border-b border-gray-100 flex items-center justify-between w-full text-left">
+        <div class="px-8 pb-6 safe-top border-b border-gray-100 flex items-center justify-between w-full text-left">
             <div class="flex items-center gap-2">
                 <i data-lucide="car-taxi-front" class="text-yellow-brand w-6 h-6"></i>
                 <span class="font-bold text-lg tracking-tight">Darjeelingtaxi</span>
@@ -207,7 +218,7 @@
             </button>
 
             <!-- PWA Install Button in Menu -->
-            <button onclick="showPWAModal(); toggleMenu();" class="w-full flex items-center gap-4 p-3 rounded-xl bg-slate-900 font-bold text-white transition-all group text-sm text-left mt-4 shadow-lg tap-scale">
+            <button id="sidebar-install-btn" onclick="showPWAModal(); toggleMenu();" class="w-full flex items-center gap-4 p-3 rounded-xl bg-slate-900 font-bold text-white transition-all group text-sm text-left mt-4 shadow-lg tap-scale">
                 <i data-lucide="download" class="w-4 h-4 text-yellow-brand"></i> Install App
             </button>
 
@@ -220,7 +231,7 @@
             </button>
         </nav>
         
-        <div class="p-8 border-t border-gray-100 text-left">
+        <div class="px-8 pt-6 safe-bottom border-t border-gray-100 text-left">
             <p class="text-[10px] text-slate-400 uppercase font-black tracking-widest mb-4">Official Dispatch</p>
             <a href="tel:+918207219672" class="flex items-center gap-3 text-sm font-bold text-slate-900">
                 <div class="w-8 h-8 bg-yellow-brand rounded-full flex items-center justify-center text-black">
@@ -232,7 +243,7 @@
     </aside>
 
     <!-- Toast -->
-    <div id="toast" class="fixed bottom-24 left-1/2 z-[100] w-[90%] max-w-sm bg-slate-900 text-white p-4 rounded-2xl flex items-center gap-3 shadow-2xl text-left">
+    <div id="toast" class="fixed safe-toast left-1/2 z-[100] w-[90%] max-w-sm bg-slate-900 text-white p-4 rounded-2xl flex items-center gap-3 shadow-2xl text-left">
         <div id="toast-icon" class="w-10 h-10 rounded-full bg-yellow-brand flex items-center justify-center text-black">
             <i data-lucide="info" class="w-5 h-5"></i>
         </div>
@@ -240,16 +251,21 @@
     </div>
 
     <!-- Header -->
-    <nav class="sticky top-0 z-50 bg-white/90 backdrop-blur-xl px-6 py-4 flex justify-between items-center border-b border-gray-100 text-left">
-        <div class="flex items-center gap-4">
-            <button onclick="toggleMenu()" class="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors tap-scale text-left">
+    <nav class="sticky top-0 z-50 bg-white/90 backdrop-blur-xl px-5 pb-4 safe-top flex justify-between items-center border-b border-gray-100 text-left">
+        <div class="flex items-center gap-3">
+            <button onclick="toggleMenu()" aria-label="Open menu" class="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors tap-scale text-left">
                 <i data-lucide="align-left" class="w-6 h-6"></i>
             </button>
             <h1 class="font-bold text-lg tracking-tight text-slate-900">Darjeelingtaxi service</h1>
         </div>
-        <button onclick="shareApp()" class="w-11 h-11 bg-slate-100 rounded-full flex items-center justify-center text-slate-600 shadow-sm tap-scale transition-transform">
-            <i data-lucide="share" class="w-5 h-5"></i>
-        </button>
+        <div class="flex items-center gap-2">
+            <button id="header-install-btn" onclick="showPWAModal()" aria-label="Install app" title="Install App" class="w-10 h-10 bg-yellow-brand rounded-full flex items-center justify-center text-black shadow-sm tap-scale transition-transform">
+                <i data-lucide="download" class="w-4 h-4"></i>
+            </button>
+            <button onclick="shareApp()" aria-label="Share app" class="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center text-slate-600 shadow-sm tap-scale transition-transform">
+                <i data-lucide="share" class="w-4 h-4"></i>
+            </button>
+        </div>
     </nav>
 
     <!-- Main Viewport -->
@@ -422,11 +438,11 @@
     </footer>
 
     <!-- Tab Bar -->
-    <div class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-2xl border-t border-gray-100 px-4 py-4 flex justify-between items-center lg:hidden z-50 text-center text-center text-center text-center text-center text-center text-center">
-        <button onclick="switchPage('home')" id="nav-home" class="flex-1 flex flex-col items-center text-yellow-brand tap-scale"><i data-lucide="home" class="w-5 h-5 text-center text-center text-center"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter text-center">Home</span></button>
-        <button onclick="switchPage('tours')" id="nav-tours" class="flex-1 flex flex-col items-center text-slate-300 tap-scale text-center text-center text-center"><i data-lucide="map" class="w-5 h-5 text-center text-center"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter text-center text-center">Tours</span></button>
-        <button onclick="switchPage('pickup')" id="nav-pickup" class="flex-1 flex flex-col items-center text-slate-300 tap-scale text-center text-center text-center"><i data-lucide="plane-takeoff" class="w-5 h-5 text-center text-center text-center"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter text-center text-center text-center">Pickup</span></button>
-        <button onclick="switchPage('help')" id="nav-help" class="flex-1 flex flex-col items-center text-slate-300 tap-scale text-center text-center text-center"><i data-lucide="help-circle" class="w-5 h-5 text-center text-center"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter text-center text-center text-center text-center">Help</span></button>
+    <div class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-2xl border-t border-gray-100 px-4 pt-4 safe-bottom flex justify-between items-center lg:hidden z-50 text-center">
+        <button onclick="switchPage('home')" id="nav-home" class="flex-1 flex flex-col items-center text-yellow-brand tap-scale"><i data-lucide="home" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Home</span></button>
+        <button onclick="switchPage('tours')" id="nav-tours" class="flex-1 flex flex-col items-center text-slate-300 tap-scale"><i data-lucide="map" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Tours</span></button>
+        <button onclick="switchPage('pickup')" id="nav-pickup" class="flex-1 flex flex-col items-center text-slate-300 tap-scale"><i data-lucide="plane-takeoff" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Pickup</span></button>
+        <button onclick="switchPage('help')" id="nav-help" class="flex-1 flex flex-col items-center text-slate-300 tap-scale"><i data-lucide="help-circle" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Help</span></button>
     </div>
 
     <script>
@@ -452,28 +468,56 @@
         }
         startCarousel();
 
-        // --- PWA LOGIC ---
+        // --- PWA & iOS WEB APP LOGIC ---
         let deferredPrompt;
         const overlay = document.getElementById('pwa-overlay');
         const modal = document.getElementById('pwa-modal');
+        const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+        const isIOSDevice = () => (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) && !window.MSStream;
+        const isIOSSafari = () => isIOSDevice() && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|OPiOS|EdgiOS/.test(navigator.userAgent);
+
+        function updateInstallVisibility() {
+            const installed = isStandalone();
+            const headerBtn = document.getElementById('header-install-btn');
+            const sidebarBtn = document.getElementById('sidebar-install-btn');
+            if (headerBtn) headerBtn.classList.toggle('hidden', installed);
+            if (sidebarBtn) sidebarBtn.classList.toggle('hidden', installed);
+        }
+        updateInstallVisibility();
 
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredPrompt = e;
+            updateInstallVisibility();
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredPrompt = null;
+            updateInstallVisibility();
+            showToast("App installed!");
         });
 
         function showPWAModal() {
-            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-            if (isIOS) {
+            if (isStandalone()) {
+                showToast("App is already installed!");
+                return;
+            }
+            if (isIOSDevice()) {
                 document.getElementById('android-install-ui').classList.add('hidden');
                 document.getElementById('ios-install-ui').classList.remove('hidden');
-                document.getElementById('pwa-title').innerText = "Install for iOS";
-                document.getElementById('pwa-desc').innerText = "Follow these steps to add the app to your iPhone home screen:";
+                document.getElementById('pwa-title').innerText = "Add to Home Screen";
+                document.getElementById('pwa-desc').innerText = "Install Darjeeling Taxi on your iPhone or iPad for quick full-screen access:";
+                const note = document.getElementById('ios-browser-note');
+                if (note) {
+                    note.innerHTML = isIOSSafari()
+                        ? "It will launch full-screen right from your Home Screen."
+                        : "For best results, open this page in <strong>Safari</strong>, then tap Share → Add to Home Screen.";
+                }
             } else {
                 document.getElementById('android-install-ui').classList.remove('hidden');
                 document.getElementById('ios-install-ui').classList.add('hidden');
                 document.getElementById('pwa-title').innerText = "Install App";
-                document.getElementById('pwa-desc').innerText = "Get a native app experience on your Android device.";
+                document.getElementById('pwa-desc').innerText = "Get a native app experience on your device.";
             }
             overlay.classList.remove('hidden');
             setTimeout(() => { overlay.classList.add('opacity-100'); modal.classList.add('active'); }, 50);
@@ -487,14 +531,14 @@
 
         async function triggerPWAInstall() {
             if (!deferredPrompt) {
-                showToast("Installing... (Check your browser prompt)");
-                // In some browsers, if the event was lost, we just close and try to let the browser handle it
+                showToast("Use your browser menu to install this app");
                 dismissPWAModal();
                 return;
             }
             deferredPrompt.prompt();
             const { outcome } = await deferredPrompt.userChoice;
             deferredPrompt = null;
+            if (outcome === 'accepted') updateInstallVisibility();
             dismissPWAModal();
         }
 

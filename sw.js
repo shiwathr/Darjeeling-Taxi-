@@ -1,8 +1,11 @@
-const CACHE_NAME = 'darjeeling-taxi-v11';
+const CACHE_NAME = 'darjeeling-taxi-v12';
 const APP_SHELL = [
     './',
     './index.html',
-    './manifest.json'
+    './manifest.json',
+    './icons/apple-touch-icon.png',
+    './icons/icon-192.png',
+    './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
