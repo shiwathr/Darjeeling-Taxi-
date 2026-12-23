@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Verified Drivers | Darjeeling Taxi Service</title>
+    <meta name="description" content="Browse all verified Darjeeling Taxi Service drivers with vehicle info, trips completed, star ratings, and guest reviews.">
+
+    <!-- PWA & iOS Meta Tags -->
+    <meta name="theme-color" content="#FFC801">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="DarjeelingTaxi">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #FDFDFD;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+        .bg-yellow-brand { background-color: #FFC801; }
+        .text-yellow-brand { color: #FFC801; }
+        .card-shadow {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);
+        }
+        .tap-scale:active { transform: scale(0.97); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .safe-top { padding-top: max(1rem, env(safe-area-inset-top)); }
+        .safe-bottom { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+        .safe-toast { bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
+        #toast {
+            transition: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            transform: translateY(calc(100% + 4rem)) translateX(-50%);
+            opacity: 0;
+            pointer-events: none;
+        }
+        #toast.show {
+            transform: translateY(0) translateX(-50%);
+            opacity: 1;
+            pointer-events: auto;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-xl border-b border-gray-100 safe-top pb-3.5 px-4 sm:px-6">
+        <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <a href="./" aria-label="Back to Home" class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 tap-scale transition">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </a>
+                <div class="min-w-0">
+                    <h1 class="font-black text-base sm:text-lg text-slate-900 truncate">Verified Drivers</h1>
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Darjeeling Taxi Service</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="loadDrivers()" aria-label="Refresh list" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center tap-scale transition">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+                <a href="./#driver" onclick="sessionStorage.setItem('openPage','driver')" class="hidden sm:inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-slate-900 text-yellow-brand text-[11px] font-black uppercase tracking-wider tap-scale">
+                    <i data-lucide="user-plus" class="w-4 h-4"></i> Join Fleet
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-16">
+
+        <!-- Hero Summary Banner -->
+        <section class="bg-slate-900 text-white rounded-[2.5rem] p-6 sm:p-8 card-shadow relative overflow-hidden mb-6">
+            <div class="absolute -right-10 -top-10 w-44 h-44 bg-yellow-brand/15 rounded-full pointer-events-none"></div>
+            <div class="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+                <div>
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-green-500/20 text-green-300 text-[10px] font-black uppercase tracking-wider mb-3">
+                        <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Trusted Local Fleet
+                    </span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold leading-tight">Meet Our Verified Drivers</h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-2 max-w-lg leading-relaxed">Every driver listed below is verified by dispatch for Darjeeling sightseeing, NJP/Bagdogra transfers, and local hill rides.</p>
+                </div>
+                <div class="grid grid-cols-3 gap-2.5 sm:min-w-[290px]">
+                    <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                        <p id="stat-count" class="text-xl font-black text-yellow-brand">—</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-300 mt-0.5">Verified</p>
+                    </div>
+                    <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                        <p id="stat-trips" class="text-xl font-black text-yellow-brand">—</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-300 mt-0.5">Trips Done</p>
+                    </div>
+                    <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                        <p id="stat-rating" class="text-xl font-black text-yellow-brand">—</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-300 mt-0.5">Avg Rating</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Search, Filters & Sort -->
+        <section class="space-y-3 mb-6">
+            <div class="flex flex-col sm:flex-row gap-3">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="search" id="search-input" placeholder="Search by name, vehicle, stand, or language..." oninput="applyFilters()" class="w-full bg-white border border-gray-200 focus:border-yellow-400 rounded-2xl pl-11 pr-4 py-3.5 text-sm font-semibold outline-none shadow-sm transition">
+                </div>
+                <select id="sort-select" onchange="applyFilters()" aria-label="Sort drivers" class="bg-white border border-gray-200 focus:border-yellow-400 rounded-2xl px-4 py-3.5 text-xs font-black uppercase tracking-wider text-slate-700 outline-none shadow-sm">
+                    <option value="rating">Sort: Top Rated</option>
+                    <option value="trips">Sort: Most Trips</option>
+                    <option value="name">Sort: Name (A–Z)</option>
+                </select>
+            </div>
+
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1" id="service-filters">
+                <button type="button" data-service="all" onclick="setServiceFilter('all')" class="svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-900 text-yellow-brand transition">All Drivers</button>
+                <button type="button" data-service="Sightseeing" onclick="setServiceFilter('Sightseeing')" class="svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600 transition">Sightseeing</button>
+                <button type="button" data-service="Airport / NJP Transfers" onclick="setServiceFilter('Airport / NJP Transfers')" class="svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600 transition">Airport / NJP</button>
+                <button type="button" data-service="Hyperlocal" onclick="setServiceFilter('Hyperlocal')" class="svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600 transition">Hyperlocal</button>
+                <button type="button" data-service="Outstation" onclick="setServiceFilter('Outstation')" class="svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600 transition">Outstation</button>
+            </div>
+        </section>
+
+        <!-- Drivers Grid -->
+        <section id="drivers-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-white rounded-[2.5rem] border border-gray-100 p-8 text-center card-shadow md:col-span-2">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Loading verified drivers...</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-950 text-slate-400 py-10 px-6 text-center safe-bottom">
+        <div class="max-w-5xl mx-auto space-y-3">
+            <p class="text-lg font-bold font-serif text-white uppercase tracking-tight">Darjeeling Taxi Service</p>
+            <p class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-500">Safe. Reliable. Everywhere.</p>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <a href="./" class="px-4 py-2 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 text-[10px] font-black uppercase tracking-wider transition">Home &amp; Booking</a>
+                <a href="./#driver" class="px-4 py-2 rounded-full bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand text-[10px] font-black uppercase tracking-wider transition">Driver Portal</a>
+                <a href="tel:+918207219672" class="px-4 py-2 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 text-[10px] font-black uppercase tracking-wider transition">Call +91 82072 19672</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Driver Profile & Reviews Modal -->
+    <div id="profile-modal" onclick="closeProfileModal()" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div onclick="event.stopPropagation()" class="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 safe-bottom shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-green-100 text-green-800 text-[10px] font-black uppercase tracking-wider">
+                    <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Verified Driver
+                </span>
+                <button type="button" onclick="closeProfileModal()" aria-label="Close" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="profile-modal-body" class="space-y-5"></div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed safe-toast left-1/2 z-[100] w-[90%] max-w-sm bg-slate-900 text-white p-4 rounded-2xl flex items-center gap-3 shadow-2xl">
+        <div id="toast-icon" class="w-9 h-9 rounded-full bg-yellow-brand flex items-center justify-center text-black shrink-0">
+            <i data-lucide="info" class="w-4 h-4"></i>
+        </div>
+        <p id="toast-message" class="text-sm font-bold flex-1"></p>
+    </div>
+
+    <script>
+        const WHATSAPP_NUMBER = '918207219672';
+        let allDrivers = [];
+        let activeService = 'all';
+        let selectedRating = 5;
+        let toastTimer;
+
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function initialsFor(name) {
+            return String(name || 'D').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = message;
+            document.getElementById('toast-icon').className = type === 'error'
+                ? 'w-9 h-9 rounded-full bg-red-500 flex items-center justify-center text-white shrink-0'
+                : 'w-9 h-9 rounded-full bg-yellow-brand flex items-center justify-center text-black shrink-0';
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        function starsHtml(rating, sizeCls = 'w-3.5 h-3.5') {
+            const n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+            let out = '';
+            for (let i = 1; i <= 5; i += 1) {
+                out += `<i data-lucide="star" class="${sizeCls} ${i <= n ? 'fill-yellow-400 text-yellow-400' : 'text-slate-200'}"></i>`;
+            }
+            return out;
+        }
+
+        function formatDate(val) {
+            if (!val) return '';
+            const d = new Date(val);
+            if (Number.isNaN(d.getTime())) return '';
+            return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+
+        function setServiceFilter(svc) {
+            activeService = svc;
+            document.querySelectorAll('.svc-pill').forEach((btn) => {
+                const active = btn.dataset.service === svc;
+                btn.className = `svc-pill px-4 py-2 rounded-full text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition ${active ? 'bg-slate-900 text-yellow-brand' : 'bg-slate-100 text-slate-600'}`;
+            });
+            applyFilters();
+        }
+
+        function updateSummaryStats(drivers) {
+            document.getElementById('stat-count').textContent = String(drivers.length);
+            const totalTrips = drivers.reduce((s, d) => s + Number(d.tripsCompleted || 0), 0);
+            document.getElementById('stat-trips').textContent = String(totalTrips);
+            const totalReviews = drivers.reduce((s, d) => s + Number(d.reviewCount || 0), 0);
+            if (totalReviews > 0) {
+                const weightedSum = drivers.reduce((s, d) => s + (Number(d.avgRating || 0) * Number(d.reviewCount || 0)), 0);
+                document.getElementById('stat-rating').textContent = `${(weightedSum / totalReviews).toFixed(1)}★`;
+            } else {
+                document.getElementById('stat-rating').textContent = 'New';
+            }
+        }
+
+        function applyFilters() {
+            const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
+            const sortBy = document.getElementById('sort-select').value;
+
+            let list = allDrivers.filter((d) => {
+                if (activeService !== 'all' && !(d.services || []).includes(activeService)) return false;
+                if (!q) return true;
+                const haystack = [d.name, d.vehicleType, d.model, d.base, d.languages, d.bio, ...(d.services || [])].join(' ').toLowerCase();
+                return haystack.includes(q);
+            });
+
+            if (sortBy === 'trips') {
+                list.sort((a, b) => (b.tripsCompleted - a.tripsCompleted) || (b.avgRating - a.avgRating) || a.name.localeCompare(b.name));
+            } else if (sortBy === 'name') {
+                list.sort((a, b) => a.name.localeCompare(b.name));
+            } else {
+                list.sort((a, b) => (b.avgRating - a.avgRating) || (b.reviewCount - a.reviewCount) || (b.tripsCompleted - a.tripsCompleted) || a.name.localeCompare(b.name));
+            }
+
+            renderDriversGrid(list);
+        }
+
+        function renderDriversGrid(drivers) {
+            const grid = document.getElementById('drivers-grid');
+            if (drivers.length === 0) {
+                grid.innerHTML = `
+                    <div class="bg-white rounded-[2.5rem] border border-gray-100 p-10 text-center card-shadow md:col-span-2">
+                        <div class="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3 text-slate-400">
+                            <i data-lucide="users" class="w-7 h-7"></i>
+                        </div>
+                        <p class="text-base font-black text-slate-800">${allDrivers.length === 0 ? 'No verified drivers yet' : 'No matching drivers'}</p>
+                        <p class="text-xs text-slate-500 mt-1">${allDrivers.length === 0 ? 'Check back soon or register as a driver partner.' : 'Try clearing your search or switching the trip filter.'}</p>
+                        ${allDrivers.length === 0
+                            ? `<a href="./#driver" class="inline-flex items-center gap-2 mt-4 px-5 py-3 rounded-2xl bg-yellow-brand text-black text-xs font-black uppercase tracking-wider tap-scale">Join as a Driver</a>`
+                            : `<button type="button" onclick="document.getElementById('search-input').value=''; setServiceFilter('all');" class="mt-4 px-5 py-3 rounded-2xl bg-slate-900 text-yellow-brand text-xs font-black uppercase tracking-wider tap-scale">Show All Drivers</button>`}
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            grid.innerHTML = drivers.map((d) => {
+                const ratingLabel = d.reviewCount > 0 ? `${d.avgRating.toFixed(1)} (${d.reviewCount})` : 'New';
+                const services = (d.services || []).map((s) => `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${escapeHtml(s)}</span>`).join('');
+                const bookMsg = encodeURIComponent(`*TAXI BOOKING REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I would like to book a ride with ${d.name}.`);
+                return `
+                    <article class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 flex flex-col justify-between gap-4">
+                        <div class="space-y-4">
+                            <div class="flex items-start gap-4">
+                                <div class="w-14 h-14 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-lg font-black">${escapeHtml(initialsFor(d.name))}</div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5">
+                                        <h3 class="text-lg font-black text-slate-900 truncate">${escapeHtml(d.name)}</h3>
+                                        <i data-lucide="badge-check" class="w-4 h-4 text-green-600 shrink-0" title="Verified"></i>
+                                    </div>
+                                    <p class="text-xs font-semibold text-slate-500 mt-0.5 truncate">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
+                                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs font-black">
+                                        <span class="inline-flex items-center gap-1 text-yellow-700"><i data-lucide="star" class="w-3.5 h-3.5 fill-yellow-400 text-yellow-400"></i> ${escapeHtml(ratingLabel)}</span>
+                                        <span class="inline-flex items-center gap-1 text-slate-600"><i data-lucide="route" class="w-3.5 h-3.5 text-slate-400"></i> ${escapeHtml(d.tripsCompleted)} trips</span>
+                                        <span class="inline-flex items-center gap-1 text-slate-500"><i data-lucide="briefcase" class="w-3.5 h-3.5 text-slate-400"></i> ${escapeHtml(d.exp || 'Pro')}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            ${d.bio ? `<p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(d.bio)}</p>` : ''}
+
+                            <div class="bg-slate-50 rounded-2xl p-3.5 text-xs text-slate-700 space-y-1.5">
+                                <p class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-green-600 shrink-0"></i> <span><strong>Base:</strong> ${escapeHtml(d.base || 'Darjeeling')}</span></p>
+                                ${d.languages ? `<p class="flex items-center gap-2"><i data-lucide="globe" class="w-3.5 h-3.5 text-blue-500 shrink-0"></i> <span><strong>Languages:</strong> ${escapeHtml(d.languages)}</span></p>` : ''}
+                            </div>
+
+                            ${services ? `<div class="flex flex-wrap gap-1.5">${services}</div>` : ''}
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5 pt-1">
+                            <button type="button" data-view-driver="${escapeHtml(d.id)}" class="open-profile-btn py-3 rounded-2xl bg-slate-900 text-white text-[11px] font-black uppercase tracking-wider tap-scale flex items-center justify-center gap-1.5">
+                                <i data-lucide="star" class="w-3.5 h-3.5 text-yellow-brand"></i> Reviews
+                            </button>
+                            <a href="https://wa.me/${WHATSAPP_NUMBER}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" class="py-3 rounded-2xl bg-yellow-brand text-black text-[11px] font-black uppercase tracking-wider tap-scale flex items-center justify-center gap-1.5">
+                                <i data-lucide="message-circle" class="w-3.5 h-3.5 fill-green-600 text-green-600"></i> Book
+                            </a>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            grid.querySelectorAll('.open-profile-btn').forEach((btn) => {
+                btn.addEventListener('click', () => openProfileModal(btn.dataset.viewDriver));
+            });
+            lucide.createIcons();
+        }
+
+        async function openProfileModal(driverId) {
+            selectedRating = 5;
+            const modal = document.getElementById('profile-modal');
+            const body = document.getElementById('profile-modal-body');
+            modal.classList.remove('hidden');
+            body.innerHTML = `<p class="text-xs font-bold uppercase tracking-wider text-slate-400 text-center py-8">Loading profile &amp; reviews...</p>`;
+            lucide.createIcons();
+
+            try {
+                const res = await fetch(`./api/drivers/${encodeURIComponent(driverId)}`, { cache: 'no-store' });
+                if (!res.ok) throw new Error('Driver not found');
+                const { driver: d, reviews } = await res.json();
+                renderProfileModal(d, reviews || []);
+            } catch {
+                body.innerHTML = `<p class="text-sm font-bold text-red-600 text-center py-6">Could not load driver profile.</p>`;
+            }
+        }
+
+        function closeProfileModal() {
+            document.getElementById('profile-modal').classList.add('hidden');
+        }
+
+        function renderProfileModal(d, reviews) {
+            const body = document.getElementById('profile-modal-body');
+            const bookMsg = encodeURIComponent(`*TAXI BOOKING REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I would like to book a ride with ${d.name}.`);
+            const reviewsHtml = reviews.length === 0
+                ? `<div class="bg-slate-50 rounded-2xl p-4 text-center text-xs font-bold text-slate-500">No reviews yet. Be the first to review ${escapeHtml(d.name)}!</div>`
+                : reviews.map((r) => `
+                    <div class="bg-slate-50 rounded-2xl p-4 border border-slate-100 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-0.5">${starsHtml(r.rating)}</div>
+                            <span class="text-[10px] font-semibold text-slate-400">${escapeHtml(formatDate(r.createdAt))}</span>
+                        </div>
+                        <p class="text-xs font-black text-slate-900">${escapeHtml(r.reviewerName)}${r.tripType ? ` <span class="font-semibold text-slate-400">• ${escapeHtml(r.tripType)}</span>` : ''}</p>
+                        <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(r.comment)}</p>
+                    </div>
+                `).join('');
+
+            body.innerHTML = `
+                <div class="flex items-center gap-4">
+                    <div class="w-16 h-16 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-xl font-black">${escapeHtml(initialsFor(d.name))}</div>
+                    <div class="min-w-0">
+                        <h2 class="text-xl font-black text-slate-900 truncate">${escapeHtml(d.name)}</h2>
+                        <p class="text-xs font-semibold text-slate-500 truncate">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(d.base || 'Darjeeling')} • ${escapeHtml(d.exp || 'Experienced')}</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="bg-slate-900 text-white rounded-2xl p-3 text-center">
+                        <p class="text-lg font-black text-yellow-brand">${escapeHtml(d.tripsCompleted)}</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-300">Trips Done</p>
+                    </div>
+                    <div class="bg-yellow-50 rounded-2xl p-3 text-center">
+                        <p class="text-lg font-black text-yellow-700">${d.reviewCount > 0 ? `${escapeHtml(d.avgRating.toFixed(1))}★` : 'New'}</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-yellow-700/70">Rating</p>
+                    </div>
+                    <div class="bg-slate-50 rounded-2xl p-3 text-center">
+                        <p class="text-lg font-black text-slate-900">${escapeHtml(d.reviewCount)}</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-400">Reviews</p>
+                    </div>
+                </div>
+
+                ${d.bio ? `<p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(d.bio)}</p>` : ''}
+                ${d.languages ? `<p class="text-xs text-slate-600"><strong>Languages:</strong> ${escapeHtml(d.languages)}</p>` : ''}
+
+                <a href="https://wa.me/${WHATSAPP_NUMBER}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" class="w-full bg-yellow-brand text-black py-3.5 rounded-2xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 tap-scale shadow-md">
+                    <i data-lucide="message-circle" class="w-4 h-4 fill-green-600 text-green-600"></i> Book With ${escapeHtml(d.name)}
+                </a>
+
+                <form id="modal-review-form" class="bg-slate-50 rounded-2xl p-4 border border-slate-100 space-y-2.5">
+                    <p class="text-xs font-black text-slate-800">Write a Review</p>
+                    <div class="flex items-center gap-1" id="modal-star-picker">
+                        ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-star="${n}" class="modal-star-btn p-1 tap-scale"><i data-lucide="star" class="w-6 h-6 fill-yellow-400 text-yellow-400"></i></button>`).join('')}
+                    </div>
+                    <input type="text" id="m-rev-name" maxlength="60" placeholder="Your Name *" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none">
+                    <input type="text" id="m-rev-trip" maxlength="60" placeholder="Trip (e.g. Tiger Hill Tour, Optional)" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none">
+                    <textarea id="m-rev-comment" rows="2" maxlength="400" placeholder="How was your ride? *" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none resize-none"></textarea>
+                    <button type="submit" class="w-full bg-slate-900 text-yellow-brand py-2.5 rounded-xl text-xs font-black uppercase tracking-wider tap-scale">Post Review</button>
+                </form>
+
+                <div class="space-y-2.5">
+                    <h3 class="text-xs font-black uppercase tracking-wider text-slate-400">Guest Reviews (${escapeHtml(reviews.length)})</h3>
+                    ${reviewsHtml}
+                </div>
+            `;
+
+            const starBtns = body.querySelectorAll('.modal-star-btn');
+            starBtns.forEach((b) => b.addEventListener('click', () => {
+                selectedRating = Number(b.dataset.star);
+                starBtns.forEach((sb) => {
+                    const sv = Number(sb.dataset.star);
+                    const icon = sb.querySelector('svg');
+                    if (icon) {
+                        icon.classList.toggle('fill-yellow-400', sv <= selectedRating);
+                        icon.classList.toggle('text-yellow-400', sv <= selectedRating);
+                        icon.classList.toggle('text-slate-300', sv > selectedRating);
+                    }
+                });
+            }));
+
+            document.getElementById('modal-review-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const reviewerName = document.getElementById('m-rev-name').value.trim();
+                const tripType = document.getElementById('m-rev-trip').value.trim();
+                const comment = document.getElementById('m-rev-comment').value.trim();
+                if (reviewerName.length < 2 || comment.length < 2) {
+                    showToast('Enter your name and review comment', 'error');
+                    return;
+                }
+                try {
+                    const res = await fetch(`./api/drivers/${encodeURIComponent(d.id)}/reviews`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ reviewerName, rating: selectedRating, comment, tripType })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        showToast(data.error || 'Could not post review', 'error');
+                        return;
+                    }
+                    showToast('Thank you for your review!');
+                    await openProfileModal(d.id);
+                    loadDrivers();
+                } catch {
+                    showToast('Network error posting review', 'error');
+                }
+            });
+
+            lucide.createIcons();
+        }
+
+        async function loadDrivers() {
+            try {
+                const res = await fetch('./api/drivers', { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                allDrivers = data.drivers || [];
+                updateSummaryStats(allDrivers);
+                applyFilters();
+            } catch (err) {
+                console.error(err);
+                document.getElementById('drivers-grid').innerHTML = `
+                    <div class="bg-red-50 border border-red-200 rounded-[2rem] p-6 text-center md:col-span-2">
+                        <p class="text-sm font-bold text-red-800">Could not load drivers right now. Please tap refresh.</p>
+                    </div>
+                `;
+            }
+        }
+
+        lucide.createIcons();
+        loadDrivers();
+    </script>
+</body>
+</html>

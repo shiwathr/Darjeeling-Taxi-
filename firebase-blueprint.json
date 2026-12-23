@@ -70,6 +70,16 @@
           "description": "Optional verification note from Super Admin",
           "maxLength": 300
         },
+        "bio": {
+          "type": "string",
+          "description": "Short driver introduction/bio shown on public profile",
+          "maxLength": 300
+        },
+        "languages": {
+          "type": "string",
+          "description": "Languages spoken by the driver",
+          "maxLength": 120
+        },
         "createdAt": {
           "type": "string",
           "description": "Server timestamp when driver registered"
@@ -93,8 +103,53 @@
         "services",
         "verificationStatus",
         "adminNote",
+        "bio",
+        "languages",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Driver Review",
+      "description": "Guest review and 1-5 star rating for a verified driver, written via backend API",
+      "type": "object",
+      "properties": {
+        "driverId": {
+          "type": "string",
+          "description": "Target verified driver UID",
+          "maxLength": 128
+        },
+        "reviewerName": {
+          "type": "string",
+          "description": "Guest name",
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "number",
+          "description": "Star rating from 1 to 5"
+        },
+        "comment": {
+          "type": "string",
+          "description": "Review text",
+          "maxLength": 400
+        },
+        "tripType": {
+          "type": "string",
+          "description": "Optional trip label (e.g. Tiger Hill Tour)",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "driverId",
+        "reviewerName",
+        "rating",
+        "comment",
+        "tripType",
+        "createdAt"
       ]
     },
     "Trip": {
@@ -347,6 +402,10 @@
     "/activities/{activityId}": {
       "schema": "Activity",
       "description": "Server-owned audit log of all backend and admin activities"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Server-owned guest reviews and ratings for verified drivers"
     }
   }
 }

@@ -139,6 +139,84 @@ function bookingRateLimit(req, res, next) {
     next();
 }
 
+// Simple in-memory rate limit for public review intake
+const reviewHits = new Map();
+function reviewRateLimit(req, res, next) {
+    const now = Date.now();
+    const windowMs = 10 * 60 * 1000;
+    const maxHits = 10;
+    const key = req.ip || 'unknown';
+    const arr = (reviewHits.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (arr.length >= maxHits) {
+        return res.status(429).json({ error: 'Too many reviews submitted. Please try again shortly.' });
+    }
+    arr.push(now);
+    reviewHits.set(key, arr);
+    next();
+}
+
+// Authenticated user middleware (for signed-in drivers reading their own summary/reviews)
+async function requireAuthenticatedUser(req, res, next) {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({ error: 'Authentication required' });
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) return res.status(401).json({ error: 'Missing authentication token' });
+    try {
+        const decoded = await adminAuth.verifyIdToken(token);
+        req.user = { uid: decoded.uid, email: String(decoded.email || '').toLowerCase() };
+        next();
+    } catch (err) {
+        console.error('Auth verification failed:', err?.code || err?.message);
+        return res.status(401).json({ error: 'Invalid or expired session token' });
+    }
+}
+
+// Compute live completed trips, review count, and average star rating per driver
+function computeDriverStats(trips, reviews) {
+    const statsMap = new Map();
+    const getOrCreate = (id) => {
+        if (!statsMap.has(id)) statsMap.set(id, { tripsCompleted: 0, reviewCount: 0, ratingSum: 0, avgRating: 0 });
+        return statsMap.get(id);
+    };
+    for (const t of trips) {
+        if (t.status === 'completed' && t.assignedDriverId) {
+            getOrCreate(t.assignedDriverId).tripsCompleted += 1;
+        }
+    }
+    for (const r of reviews) {
+        if (r.driverId && Number.isFinite(Number(r.rating))) {
+            const s = getOrCreate(r.driverId);
+            s.reviewCount += 1;
+            s.ratingSum += Number(r.rating);
+        }
+    }
+    for (const s of statsMap.values()) {
+        s.avgRating = s.reviewCount > 0 ? Math.round((s.ratingSum / s.reviewCount) * 10) / 10 : 0;
+    }
+    return statsMap;
+}
+
+// Public PII-free driver profile projection (never exposes email, phone, license, plate, or adminNote)
+function toPublicDriverProfile(d, statsMap) {
+    const s = statsMap.get(d.id) || { tripsCompleted: 0, reviewCount: 0, avgRating: 0 };
+    return {
+        id: d.id,
+        name: d.name || '',
+        vehicleType: d.vehicleType || '',
+        model: d.model || '',
+        exp: d.exp || '',
+        base: d.base || '',
+        services: Array.isArray(d.services) ? d.services : [],
+        bio: d.bio || '',
+        languages: d.languages || '',
+        tripsCompleted: s.tripsCompleted,
+        reviewCount: s.reviewCount,
+        avgRating: s.avgRating
+    };
+}
+
 // Strict Super Admin auth middleware (cryptographically verifies Firebase ID token)
 async function requireSuperAdmin(req, res, next) {
     const authHeader = req.headers.authorization || '';
@@ -172,6 +250,120 @@ function sendError(res, err, fallback = 'Server error') {
 // --- Public API ---
 app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
+});
+
+app.get('/api/drivers', async (_req, res) => {
+    try {
+        const [driversSnap, tripsSnap, reviewsSnap] = await Promise.all([
+            adminDb.collection('drivers').where('verificationStatus', '==', 'verified').get(),
+            adminDb.collection('trips').where('status', '==', 'completed').get(),
+            adminDb.collection('reviews').get()
+        ]);
+        const trips = tripsSnap.docs.map(serializeDoc);
+        const reviews = reviewsSnap.docs.map(serializeDoc);
+        const statsMap = computeDriverStats(trips, reviews);
+        const drivers = driversSnap.docs
+            .map(serializeDoc)
+            .map((d) => toPublicDriverProfile(d, statsMap))
+            .sort((a, b) => (b.avgRating - a.avgRating)
+                || (b.tripsCompleted - a.tripsCompleted)
+                || a.name.localeCompare(b.name));
+        return res.json({ drivers });
+    } catch (err) {
+        return sendError(res, err, 'Could not load drivers');
+    }
+});
+
+app.get('/api/drivers/:id', async (req, res) => {
+    try {
+        const driverId = cleanStr(req.params.id, 128);
+        const [driverSnap, tripsSnap, reviewsSnap] = await Promise.all([
+            adminDb.collection('drivers').doc(driverId).get(),
+            adminDb.collection('trips').where('assignedDriverId', '==', driverId).where('status', '==', 'completed').get(),
+            adminDb.collection('reviews').where('driverId', '==', driverId).get()
+        ]);
+        if (!driverSnap.exists) return res.status(404).json({ error: 'Driver not found' });
+        const rawDriver = serializeDoc(driverSnap);
+        if (rawDriver.verificationStatus !== 'verified') {
+            return res.status(404).json({ error: 'Driver profile is not public yet' });
+        }
+        const reviews = reviewsSnap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        const statsMap = computeDriverStats(tripsSnap.docs.map(serializeDoc), reviews);
+        return res.json({ driver: toPublicDriverProfile(rawDriver, statsMap), reviews });
+    } catch (err) {
+        return sendError(res, err, 'Could not load driver profile');
+    }
+});
+
+app.post('/api/drivers/:id/reviews', reviewRateLimit, async (req, res) => {
+    try {
+        const driverId = cleanStr(req.params.id, 128);
+        const reviewerName = cleanStr(req.body?.reviewerName, 60);
+        const rating = Number(req.body?.rating);
+        const comment = cleanStr(req.body?.comment, 400);
+        const tripType = cleanStr(req.body?.tripType, 60);
+
+        if (reviewerName.length < 2) {
+            return res.status(400).json({ error: 'Please enter your name (min 2 characters).' });
+        }
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+            return res.status(400).json({ error: 'Please select a star rating from 1 to 5.' });
+        }
+        if (comment.length < 2) {
+            return res.status(400).json({ error: 'Please write a short review comment.' });
+        }
+
+        const driverSnap = await adminDb.collection('drivers').doc(driverId).get();
+        if (!driverSnap.exists || driverSnap.data()?.verificationStatus !== 'verified') {
+            return res.status(404).json({ error: 'Only verified drivers can receive reviews.' });
+        }
+
+        const ref = await adminDb.collection('reviews').add({
+            driverId,
+            reviewerName,
+            rating,
+            comment,
+            tripType,
+            createdAt: FieldValue.serverTimestamp()
+        });
+
+        await logActivity({
+            type: 'review',
+            action: 'created',
+            summary: `New ${rating}★ review for ${driverSnap.data()?.name || driverId} by ${reviewerName}`,
+            actorEmail: 'guest-review',
+            entityId: ref.id
+        });
+
+        const saved = await ref.get();
+        return res.status(201).json({ review: serializeDoc(saved) });
+    } catch (err) {
+        return sendError(res, err, 'Could not submit review');
+    }
+});
+
+// --- Authenticated Driver Summary API ---
+app.get('/api/driver/summary', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const uid = req.user.uid;
+        const [tripsSnap, reviewsSnap] = await Promise.all([
+            adminDb.collection('trips').where('assignedDriverId', '==', uid).where('status', '==', 'completed').get(),
+            adminDb.collection('reviews').where('driverId', '==', uid).get()
+        ]);
+        const reviews = reviewsSnap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        const tripsCompleted = tripsSnap.size;
+        const reviewCount = reviews.length;
+        const avgRating = reviewCount > 0
+            ? Math.round((reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount) * 10) / 10
+            : 0;
+        return res.json({ tripsCompleted, reviewCount, avgRating, reviews });
+    } catch (err) {
+        return sendError(res, err, 'Could not load driver summary');
+    }
 });
 
 app.post('/api/bookings', bookingRateLimit, async (req, res) => {
@@ -223,22 +415,47 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
 // --- Protected Super Admin API ---
 app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
     try {
-        const [driversSnap, tripsSnap, bookingsSnap, activitiesSnap] = await Promise.all([
+        const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap] = await Promise.all([
             adminDb.collection('drivers').get(),
             adminDb.collection('trips').get(),
             adminDb.collection('bookings').get(),
+            adminDb.collection('reviews').get(),
             adminDb.collection('activities').orderBy('createdAt', 'desc').limit(100).get()
         ]);
-
-        const rank = { pending: 0, rejected: 1, verified: 2 };
-        const drivers = driversSnap.docs
-            .map(serializeDoc)
-            .sort((a, b) => (rank[a.verificationStatus] ?? 9) - (rank[b.verificationStatus] ?? 9)
-                || String(a.name || '').localeCompare(String(b.name || '')));
 
         const trips = tripsSnap.docs
             .map(serializeDoc)
             .sort((a, b) => `${b.tripDate || ''} ${b.tripTime || ''}`.localeCompare(`${a.tripDate || ''} ${a.tripTime || ''}`));
+
+        const reviews = reviewsSnap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+        const statsMap = computeDriverStats(trips, reviews);
+        const driverNameMap = new Map();
+
+        const rank = { pending: 0, rejected: 1, verified: 2 };
+        const drivers = driversSnap.docs
+            .map(serializeDoc)
+            .map((d) => {
+                driverNameMap.set(d.id, d.name || d.id);
+                const s = statsMap.get(d.id) || { tripsCompleted: 0, reviewCount: 0, avgRating: 0 };
+                return {
+                    ...d,
+                    bio: d.bio || '',
+                    languages: d.languages || '',
+                    tripsCompleted: s.tripsCompleted,
+                    reviewCount: s.reviewCount,
+                    avgRating: s.avgRating
+                };
+            })
+            .sort((a, b) => (rank[a.verificationStatus] ?? 9) - (rank[b.verificationStatus] ?? 9)
+                || String(a.name || '').localeCompare(String(b.name || '')));
+
+        const reviewsWithNames = reviews.map((r) => ({
+            ...r,
+            driverName: driverNameMap.get(r.driverId) || 'Driver'
+        }));
 
         const bRank = { pending: 0, accepted: 1, converted: 2, rejected: 3 };
         const bookings = bookingsSnap.docs
@@ -254,12 +471,14 @@ app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
             pendingDrivers: drivers.filter((d) => d.verificationStatus === 'pending').length,
             rejectedDrivers: drivers.filter((d) => d.verificationStatus === 'rejected').length,
             totalTrips: trips.length,
+            completedTrips: trips.filter((t) => t.status === 'completed').length,
             activeTrips: trips.filter((t) => ['open', 'assigned', 'accepted', 'in_progress'].includes(t.status)).length,
             pendingBookings: bookings.filter((b) => b.status === 'pending').length,
-            totalBookings: bookings.length
+            totalBookings: bookings.length,
+            totalReviews: reviews.length
         };
 
-        return res.json({ stats, drivers, trips, bookings, activities });
+        return res.json({ stats, drivers, trips, bookings, reviews: reviewsWithNames, activities });
     } catch (err) {
         return sendError(res, err, 'Failed to load admin overview');
     }
@@ -356,6 +575,8 @@ app.patch('/api/admin/drivers/:id', requireSuperAdmin, async (req, res) => {
             updates.verificationStatus = vs;
         }
         if (req.body.adminNote !== undefined) updates.adminNote = cleanStr(req.body.adminNote, 300);
+        if (req.body.bio !== undefined) updates.bio = cleanStr(req.body.bio, 300);
+        if (req.body.languages !== undefined) updates.languages = cleanStr(req.body.languages, 120);
 
         await ref.update(updates);
 
@@ -713,11 +934,38 @@ app.delete('/api/admin/bookings/:id', requireSuperAdmin, async (req, res) => {
     }
 });
 
+// Reviews: Owner moderation
+app.delete('/api/admin/reviews/:id', requireSuperAdmin, async (req, res) => {
+    try {
+        const reviewId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('reviews').doc(reviewId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Review not found' });
+
+        const r = snap.data();
+        await ref.delete();
+
+        await logActivity({
+            type: 'review',
+            action: 'deleted',
+            summary: `Removed ${r.rating || ''}★ review by ${r.reviewerName || 'Guest'}`,
+            actorEmail: req.adminUser.email,
+            entityId: reviewId
+        });
+
+        return res.json({ deleted: true, id: reviewId });
+    } catch (err) {
+        return sendError(res, err, 'Failed to delete review');
+    }
+});
+
 // --- Static files allowlist ---
 const PUBLIC_FILES = new Map([
     ['/', 'index.html'],
     ['/index.html', 'index.html'],
     ['/admin', 'index.html'],
+    ['/drivers', 'drivers.html'],
+    ['/drivers.html', 'drivers.html'],
     ['/portal.js', 'portal.js'],
     ['/manifest.json', 'manifest.json'],
     ['/sw.js', 'sw.js'],
@@ -726,7 +974,7 @@ const PUBLIC_FILES = new Map([
 
 app.get(Array.from(PUBLIC_FILES.keys()), (req, res) => {
     const file = PUBLIC_FILES.get(req.path);
-    if (file === 'sw.js' || file === 'index.html' || file === 'portal.js') {
+    if (file === 'sw.js' || file === 'index.html' || file === 'drivers.html' || file === 'portal.js') {
         res.setHeader('Cache-Control', 'no-cache');
     }
     res.sendFile(path.join(__dirname, file));

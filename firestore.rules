@@ -2,34 +2,19 @@ rules_version = '2';
 
 // Assumed Data Model:
 //   Collection /drivers/{driverId} (ID: Firebase Auth UID of the driver)
-//     - ownerId: string (required, immutable, equals driverId / request.auth.uid, size <= 128)
-//     - email: string (required, immutable, equals verified Google email, size <= 160)
-//     - name: string (required, 2..80 chars)
-//     - phone: string (required, 10-digit Indian mobile ^[6-9][0-9]{9}$)
-//     - vehicleType: string (required, enum of 6 allowed categories, size <= 60)
-//     - plate: string (required, 4..20 chars)
-//     - exp: string (required, enum of 4 experience ranges, size <= 30)
-//     - model: string (required, 0..80 chars)
-//     - license: string (required, 0..30 chars)
-//     - base: string (required, 2..100 chars)
-//     - services: list of unique strings (required, 1..4 items from allowed set)
-//     - verificationStatus: string (required, enum: pending | verified | rejected; admin-only after create)
-//     - adminNote: string (required, 0..300 chars; admin-only after create)
-//     - createdAt: timestamp (required, immutable, equals request.time on create)
-//     - updatedAt: timestamp (required, equals request.time on create/update)
+//     - ownerId, email, name, phone, vehicleType, plate, exp, model, license, base,
+//       services, verificationStatus, adminNote, createdAt, updatedAt (required)
+//     - bio: string (0..300 chars, optional for legacy docs)
+//     - languages: string (0..120 chars, optional for legacy docs)
 //
 //   Collection /trips/{tripId} (ID: auto-generated document ID)
 //     - customerName, customerPhone, pickup, drop, tripDate, tripTime, vehicleType, fare, notes,
 //       status, assignedDriverId, assignedDriverName, assignedDriverPlate, assignedDriverPhone,
 //       createdBy, createdAt, updatedAt
 //
-//   Collection /bookings/{bookingId} (ID: server-generated)
-//     - Server-owned customer booking requests written via Express Admin SDK (/api/bookings).
-//     - Direct client writes are denied.
-//
-//   Collection /activities/{activityId} (ID: server-generated)
-//     - Server-owned backend audit log written via Express Admin SDK.
-//     - Direct client writes are denied.
+//   Collection /bookings/{bookingId} (server-owned via Express Admin SDK)
+//   Collection /activities/{activityId} (server-owned via Express Admin SDK)
+//   Collection /reviews/{reviewId} (server-owned guest reviews via Express Admin SDK)
 //
 // Access Matrix:
 //   /drivers/{driverId}:
@@ -48,6 +33,9 @@ rules_version = '2';
 //     - get, list: Super Admin only
 //     - create, update, delete: false (server Admin SDK only)
 //   /activities/{activityId}:
+//     - get, list: Super Admin only
+//     - create, update, delete: false (server Admin SDK only)
+//   /reviews/{reviewId}:
 //     - get, list: Super Admin only
 //     - create, update, delete: false (server Admin SDK only)
 
@@ -141,7 +129,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'email', 'name', 'phone', 'vehicleType', 'plate',
           'exp', 'model', 'license', 'base', 'services',
-          'verificationStatus', 'adminNote', 'createdAt', 'updatedAt'
+          'verificationStatus', 'adminNote', 'bio', 'languages',
+          'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isValidEmail(data.email)
@@ -156,6 +145,8 @@ service cloud.firestore {
         && isValidServices(data.services)
         && isValidVerificationStatus(data.verificationStatus)
         && data.adminNote is string && data.adminNote.size() <= 300
+        && data.get('bio', '') is string && data.get('bio', '').size() <= 300
+        && data.get('languages', '') is string && data.get('languages', '').size() <= 120
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -277,6 +268,11 @@ service cloud.firestore {
     }
 
     match /activities/{activityId} {
+      allow get, list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /reviews/{reviewId} {
       allow get, list: if isAdmin();
       allow write: if false;
     }

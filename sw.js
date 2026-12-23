@@ -1,7 +1,8 @@
-const CACHE_NAME = 'darjeeling-taxi-v15';
+const CACHE_NAME = 'darjeeling-taxi-v17';
 const APP_SHELL = [
     './',
     './index.html',
+    './drivers.html',
     './portal.js',
     './manifest.json',
     './icons/apple-touch-icon.png',

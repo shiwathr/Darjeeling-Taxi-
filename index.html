@@ -231,6 +231,9 @@
             <button onclick="switchPage('hyperlocal'); toggleMenu();" class="w-full flex items-center gap-4 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
                 <i data-lucide="map-pin" class="w-4 h-4 group-hover:text-yellow-600"></i> Hyperlocal
             </button>
+            <a href="./drivers" class="w-full flex items-center gap-4 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
+                <i data-lucide="users" class="w-4 h-4 group-hover:text-yellow-600"></i> Our Drivers
+            </a>
             <button onclick="switchPage('driver'); toggleMenu();" class="w-full flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
                 <span class="flex items-center gap-4"><i data-lucide="user-plus" class="w-4 h-4 group-hover:text-yellow-600"></i> Driver Portal</span>
                 <span class="px-2 py-0.5 rounded-full bg-yellow-brand text-black text-[9px] font-black uppercase tracking-wide">Login</span>
@@ -397,6 +400,24 @@
                 </div>
             </section>
 
+            <!-- VERIFIED DRIVERS PROMO -->
+            <section class="mt-2 pb-4 text-left">
+                <a href="./drivers" class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 tap-scale flex items-center justify-between gap-4">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-12 h-12 shrink-0 bg-green-50 text-green-700 rounded-2xl flex items-center justify-center">
+                            <i data-lucide="shield-check" class="w-6 h-6"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-base font-black text-slate-900">Verified Drivers</h3>
+                            <p id="home-drivers-subtitle" class="text-xs text-slate-500 mt-0.5 truncate">View profiles, trips completed &amp; reviews</p>
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 shrink-0 bg-slate-100 rounded-full flex items-center justify-center text-slate-700">
+                        <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                    </div>
+                </a>
+            </section>
+
             <!-- DRIVER CORNER PROMO -->
             <section class="mt-2 pb-16 text-left">
                 <div onclick="switchPage('driver')" class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow tap-scale cursor-pointer relative overflow-hidden">
@@ -518,10 +539,24 @@
                 <!-- Assigned Trips -->
                 <div id="driver-trips-section" class="hidden space-y-4">
                     <div class="flex items-center justify-between px-2">
-                        <h3 class="font-black text-lg text-slate-900">Your Assigned Trips</h3>
+                        <h3 class="font-black text-lg text-slate-900">Your Trips</h3>
                         <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Live</span>
                     </div>
+                    <div class="flex gap-2 px-1">
+                        <button type="button" data-filter="all" onclick="setMyTripFilter('all')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
+                        <button type="button" data-filter="active" onclick="setMyTripFilter('active')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Active</button>
+                        <button type="button" data-filter="completed" onclick="setMyTripFilter('completed')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Completed</button>
+                    </div>
                     <div id="driver-trips-list" class="space-y-4"></div>
+                </div>
+
+                <!-- Driver's Own Guest Reviews -->
+                <div id="driver-reviews-section" class="hidden space-y-4">
+                    <div class="flex items-center justify-between px-2">
+                        <h3 class="font-black text-lg text-slate-900">Your Reviews</h3>
+                        <span id="driver-reviews-rating-pill" class="text-[10px] font-black uppercase tracking-wider text-yellow-700 bg-yellow-100 px-2.5 py-1 rounded-full">New</span>
+                    </div>
+                    <div id="driver-reviews-list" class="space-y-3"></div>
                 </div>
 
                 <!-- Driver Registration / Edit Form -->
@@ -589,6 +624,15 @@
                             <input type="text" id="drv-base" maxlength="100" placeholder="Base Location / Taxi Stand *" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
                         </div>
 
+                        <div class="relative group">
+                            <i data-lucide="globe" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                            <input type="text" id="drv-languages" maxlength="120" placeholder="Languages (e.g. English, Hindi, Nepali)" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                        </div>
+
+                        <div>
+                            <textarea id="drv-bio" rows="2" maxlength="300" placeholder="Short bio for guests (routes you specialize in, local tips...)" class="form-input w-full px-5 py-3.5 rounded-[1.5rem] outline-none font-semibold text-sm resize-none"></textarea>
+                        </div>
+
                         <div class="pt-1">
                             <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2.5 px-1">Preferred Trips</p>
                             <div class="flex flex-wrap gap-2" id="drv-services">
@@ -639,6 +683,28 @@
                     </div>
                 </a>
             </div>
+        </div>
+
+        <!-- PUBLIC VERIFIED DRIVERS DIRECTORY -->
+        <div id="page-drivers" class="page-hidden page-content px-4 pt-6 min-h-[70vh] text-left">
+            <div class="flex items-center justify-between px-2 mb-5">
+                <div>
+                    <h2 class="text-2xl font-black text-slate-900">Our Drivers</h2>
+                    <p class="text-[11px] text-slate-500 font-semibold">Verified local hill experts</p>
+                </div>
+                <button type="button" onclick="loadPublicDrivers()" aria-label="Refresh drivers" class="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center tap-scale">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="public-drivers-list" class="space-y-4 pb-20"></div>
+        </div>
+
+        <!-- PUBLIC DRIVER PROFILE DETAIL PAGE -->
+        <div id="page-driver-profile" class="page-hidden page-content px-4 pt-6 min-h-[70vh] text-left">
+            <button type="button" onclick="switchPage('drivers')" class="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500 hover:text-slate-900 mb-4 px-2 tap-scale">
+                <i data-lucide="arrow-left" class="w-4 h-4"></i> All Drivers
+            </button>
+            <div id="driver-profile-content" class="space-y-5 pb-20"></div>
         </div>
 
         <!-- SUPER ADMIN CONSOLE -->
@@ -705,12 +771,13 @@
                     </div>
                 </div>
 
-                <!-- 4 Switcher Tabs -->
-                <div class="bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 grid grid-cols-4 gap-1">
-                    <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
-                    <button type="button" id="admin-tab-drivers" onclick="switchAdminTab('drivers')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Drivers</button>
-                    <button type="button" id="admin-tab-trips" onclick="switchAdminTab('trips')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Trips</button>
-                    <button type="button" id="admin-tab-activity" onclick="switchAdminTab('activity')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Activity</button>
+                <!-- 5 Switcher Tabs -->
+                <div class="bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 flex gap-1 overflow-x-auto no-scrollbar">
+                    <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="flex-1 min-w-[70px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
+                    <button type="button" id="admin-tab-drivers" onclick="switchAdminTab('drivers')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Drivers</button>
+                    <button type="button" id="admin-tab-trips" onclick="switchAdminTab('trips')" class="flex-1 min-w-[58px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Trips</button>
+                    <button type="button" id="admin-tab-reviews" onclick="switchAdminTab('reviews')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Reviews</button>
+                    <button type="button" id="admin-tab-activity" onclick="switchAdminTab('activity')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Activity</button>
                 </div>
 
                 <!-- Bookings Panel -->
@@ -784,6 +851,11 @@
                     <div id="admin-trips-list" class="space-y-4"></div>
                 </div>
 
+                <!-- Reviews Moderation Panel -->
+                <div id="admin-panel-reviews" class="hidden space-y-3">
+                    <div id="admin-reviews-list" class="space-y-3"></div>
+                </div>
+
                 <!-- Activity Audit Log Panel -->
                 <div id="admin-panel-activity" class="hidden space-y-3">
                     <div id="admin-activity-list" class="space-y-3"></div>
@@ -821,6 +893,8 @@
                         <input type="text" id="edit-drv-model" maxlength="80" placeholder="Model & Year" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
                         <input type="text" id="edit-drv-license" maxlength="30" placeholder="DL Number" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold uppercase outline-none">
                         <input type="text" id="edit-drv-base" maxlength="100" placeholder="Base Location *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="text" id="edit-drv-languages" maxlength="120" placeholder="Languages (e.g. English, Hindi, Nepali)" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <textarea id="edit-drv-bio" rows="2" maxlength="300" placeholder="Short bio for guests..." class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
                         <select id="edit-drv-status" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
                             <option value="pending">Pending Review</option>
                             <option value="verified">Verified</option>
@@ -1081,7 +1155,7 @@
         }
 
         function switchPage(pageId) {
-            const pages = ['home', 'tours', 'pickup', 'hyperlocal', 'help', 'about', 'driver', 'admin'];
+            const pages = ['home', 'tours', 'pickup', 'hyperlocal', 'help', 'about', 'driver', 'drivers', 'driver-profile', 'admin'];
             pages.forEach(p => {
                 const pageEl = document.getElementById(`page-${p}`);
                 const navEl = document.getElementById(`nav-${p}`);
@@ -1095,6 +1169,9 @@
                     }
                 }
             });
+            if (pageId === 'drivers' && typeof window.loadPublicDrivers === 'function') {
+                window.loadPublicDrivers();
+            }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -1174,8 +1251,14 @@
             const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
             document.getElementById('ride-date').value = tomorrow.toISOString().split('T')[0];
             document.getElementById('ride-time').value = "09:00";
+            const openPage = sessionStorage.getItem('openPage');
+            if (openPage) sessionStorage.removeItem('openPage');
             if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
                 switchPage('admin');
+            } else if (openPage === 'driver' || window.location.hash === '#driver') {
+                switchPage('driver');
+            } else if (window.location.pathname === '/drivers' || window.location.hash === '#drivers') {
+                switchPage('drivers');
             }
         });
     </script>
