@@ -1,0 +1,352 @@
+{
+  "entities": {
+    "Driver": {
+      "title": "Driver Profile",
+      "description": "Registered driver account, vehicle details, and Super Admin verification status",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the driver (matches document ID)",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google account email of the driver",
+          "maxLength": 160
+        },
+        "name": {
+          "type": "string",
+          "description": "Driver full name",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "description": "10-digit Indian mobile / WhatsApp number",
+          "maxLength": 10,
+          "pattern": "^[6-9][0-9]{9}$"
+        },
+        "vehicleType": {
+          "type": "string",
+          "description": "Vehicle category",
+          "maxLength": 60
+        },
+        "plate": {
+          "type": "string",
+          "description": "Vehicle registration plate number",
+          "maxLength": 20
+        },
+        "exp": {
+          "type": "string",
+          "description": "Driving experience range",
+          "maxLength": 30
+        },
+        "model": {
+          "type": "string",
+          "description": "Vehicle model and year",
+          "maxLength": 80
+        },
+        "license": {
+          "type": "string",
+          "description": "Driving license number",
+          "maxLength": 30
+        },
+        "base": {
+          "type": "string",
+          "description": "Base location or taxi stand",
+          "maxLength": 100
+        },
+        "services": {
+          "type": "array",
+          "description": "Preferred trip types (Sightseeing, Airport / NJP Transfers, Hyperlocal, Outstation)"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "description": "Verification status managed by Super Admin: pending, verified, or rejected",
+          "maxLength": 20
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional verification note from Super Admin",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp when driver registered"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "name",
+        "phone",
+        "vehicleType",
+        "plate",
+        "exp",
+        "model",
+        "license",
+        "base",
+        "services",
+        "verificationStatus",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Trip": {
+      "title": "Trip Dispatch",
+      "description": "Trip created/edited by Super Admin and optionally assigned to a driver",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "description": "Customer full name",
+          "maxLength": 80
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Optional customer phone number",
+          "maxLength": 15
+        },
+        "pickup": {
+          "type": "string",
+          "description": "Pickup location",
+          "maxLength": 120
+        },
+        "drop": {
+          "type": "string",
+          "description": "Drop location",
+          "maxLength": 120
+        },
+        "tripDate": {
+          "type": "string",
+          "description": "Trip date (YYYY-MM-DD)",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "tripTime": {
+          "type": "string",
+          "description": "Trip time (HH:MM)",
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$"
+        },
+        "vehicleType": {
+          "type": "string",
+          "description": "Requested vehicle type",
+          "maxLength": 60
+        },
+        "fare": {
+          "type": "number",
+          "description": "Trip fare in INR"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Additional dispatch notes",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "description": "open, assigned, accepted, in_progress, completed, or cancelled",
+          "maxLength": 20
+        },
+        "assignedDriverId": {
+          "type": "string",
+          "description": "Assigned driver UID or empty string when unassigned",
+          "maxLength": 128
+        },
+        "assignedDriverName": {
+          "type": "string",
+          "description": "Assigned driver name snapshot",
+          "maxLength": 80
+        },
+        "assignedDriverPlate": {
+          "type": "string",
+          "description": "Assigned vehicle plate snapshot",
+          "maxLength": 20
+        },
+        "assignedDriverPhone": {
+          "type": "string",
+          "description": "Assigned driver phone snapshot",
+          "maxLength": 15
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of Super Admin who created the trip",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp when trip was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "customerName",
+        "customerPhone",
+        "pickup",
+        "drop",
+        "tripDate",
+        "tripTime",
+        "vehicleType",
+        "fare",
+        "notes",
+        "status",
+        "assignedDriverId",
+        "assignedDriverName",
+        "assignedDriverPlate",
+        "assignedDriverPhone",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Customer Booking Request",
+      "description": "Customer ride booking captured by the backend API before WhatsApp dispatch",
+      "type": "object",
+      "properties": {
+        "customerName": {
+          "type": "string",
+          "description": "Customer name",
+          "maxLength": 80
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Optional customer phone number",
+          "maxLength": 15
+        },
+        "pickup": {
+          "type": "string",
+          "description": "Pickup location",
+          "maxLength": 120
+        },
+        "drop": {
+          "type": "string",
+          "description": "Drop location",
+          "maxLength": 120
+        },
+        "rideDate": {
+          "type": "string",
+          "description": "Requested date (YYYY-MM-DD or Not specified)",
+          "maxLength": 20
+        },
+        "rideTime": {
+          "type": "string",
+          "description": "Requested time (HH:MM or Not specified)",
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional admin or booking notes",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "pending, accepted, converted, or rejected",
+          "maxLength": 20
+        },
+        "tripId": {
+          "type": "string",
+          "description": "Linked trip document ID when converted to a trip",
+          "maxLength": 128
+        },
+        "source": {
+          "type": "string",
+          "description": "Intake source (web)",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "customerName",
+        "customerPhone",
+        "pickup",
+        "drop",
+        "rideDate",
+        "rideTime",
+        "notes",
+        "status",
+        "tripId",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Activity": {
+      "title": "Admin Activity Log",
+      "description": "Server-written audit log of bookings, driver actions, verification decisions, and trip operations",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Action category (booking, driver, trip)",
+          "maxLength": 30
+        },
+        "action": {
+          "type": "string",
+          "description": "Short action code (e.g. created, verified, edited, deleted, converted)",
+          "maxLength": 40
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable activity description",
+          "maxLength": 300
+        },
+        "actorEmail": {
+          "type": "string",
+          "description": "Verified email of actor or customer-web",
+          "maxLength": 160
+        },
+        "entityId": {
+          "type": "string",
+          "description": "Related document ID",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "type",
+        "action",
+        "summary",
+        "actorEmail",
+        "entityId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/drivers/{driverId}": {
+      "schema": "Driver",
+      "description": "Driver registrations and Super Admin verification status"
+    },
+    "/trips/{tripId}": {
+      "schema": "Trip",
+      "description": "Trips created/edited by Super Admin and assigned to verified drivers"
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Server-owned customer booking requests visible only to Super Admin"
+    },
+    "/activities/{activityId}": {
+      "schema": "Activity",
+      "description": "Server-owned audit log of all backend and admin activities"
+    }
+  }
+}

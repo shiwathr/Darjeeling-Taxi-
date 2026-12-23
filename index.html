@@ -216,6 +216,8 @@
             </button>
         </div>
         
+        <div id="sidebar-auth-summary" class="hidden px-6 pt-5 pb-3 border-b border-gray-100"></div>
+
         <nav class="flex-1 p-6 space-y-1 text-left">
             <button onclick="switchPage('home'); toggleMenu();" class="w-full flex items-center gap-4 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
                 <i data-lucide="home" class="w-4 h-4 group-hover:text-yellow-600"></i> Home
@@ -230,8 +232,12 @@
                 <i data-lucide="map-pin" class="w-4 h-4 group-hover:text-yellow-600"></i> Hyperlocal
             </button>
             <button onclick="switchPage('driver'); toggleMenu();" class="w-full flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
-                <span class="flex items-center gap-4"><i data-lucide="user-plus" class="w-4 h-4 group-hover:text-yellow-600"></i> Driver Corner</span>
-                <span class="px-2 py-0.5 rounded-full bg-yellow-brand text-black text-[9px] font-black uppercase tracking-wide">Join</span>
+                <span class="flex items-center gap-4"><i data-lucide="user-plus" class="w-4 h-4 group-hover:text-yellow-600"></i> Driver Portal</span>
+                <span class="px-2 py-0.5 rounded-full bg-yellow-brand text-black text-[9px] font-black uppercase tracking-wide">Login</span>
+            </button>
+            <button id="sidebar-admin-btn" onclick="switchPage('admin'); toggleMenu();" class="hidden w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 hover:bg-amber-100 font-bold text-slate-900 transition-colors group text-sm text-left">
+                <span class="flex items-center gap-4"><i data-lucide="shield-check" class="w-4 h-4 text-amber-600"></i> Super Admin</span>
+                <span class="px-2 py-0.5 rounded-full bg-slate-900 text-yellow-brand text-[9px] font-black uppercase tracking-wide">Admin</span>
             </button>
 
             <!-- PWA Install Button in Menu -->
@@ -357,9 +363,10 @@
                 <div class="bg-white rounded-[3rem] p-8 card-shadow border border-gray-100 text-left">
                     <h3 class="font-bold text-xl text-slate-900 tracking-tight mb-8">Ride Details</h3>
                     <div class="space-y-5 text-left">
-                        <div class="relative group"><i data-lucide="user" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 text-left"></i><input type="text" id="cust-name" placeholder="Full Name" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
-                        <div class="relative group text-left"><i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500 text-left"></i><input type="text" id="pickup-loc" placeholder="Pickup Location" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
-                        <div class="relative group text-left"><i data-lucide="navigation" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-red-500 text-left"></i><input type="text" id="drop-loc" placeholder="Drop Location" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                        <div class="relative group"><i data-lucide="user" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 text-left"></i><input type="text" id="cust-name" maxlength="80" placeholder="Full Name" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                        <div class="relative group"><i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i><input type="tel" id="cust-phone" maxlength="15" placeholder="Phone Number (Optional)" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                        <div class="relative group text-left"><i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500 text-left"></i><input type="text" id="pickup-loc" maxlength="120" placeholder="Pickup Location" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                        <div class="relative group text-left"><i data-lucide="navigation" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-red-500 text-left"></i><input type="text" id="drop-loc" maxlength="120" placeholder="Drop Location" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
                         <div class="grid grid-cols-2 gap-4">
                             <input type="date" id="ride-date" class="form-input w-full px-5 py-5 rounded-[1.5rem] outline-none text-xs font-bold text-left">
                             <input type="time" id="ride-time" class="form-input w-full px-5 py-5 rounded-[1.5rem] outline-none text-xs font-bold text-left">
@@ -453,9 +460,9 @@
                 </a>
             </div>
         </div>
-        <!-- DRIVER REGISTRATION CORNER -->
+        <!-- DRIVER PORTAL & REGISTRATION CORNER -->
         <div id="page-driver" class="page-hidden page-content px-4 pt-6 min-h-[70vh] text-left">
-            <h2 class="text-2xl font-black text-slate-900 px-2 mb-5">Driver Registration Corner</h2>
+            <h2 class="text-2xl font-black text-slate-900 px-2 mb-5">Driver Portal</h2>
 
             <!-- Partner Banner -->
             <div class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow mb-6 relative overflow-hidden">
@@ -465,7 +472,7 @@
                         <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Partner Network
                     </div>
                     <h3 class="text-2xl font-extrabold leading-tight">Join Our Trusted Hill Fleet</h3>
-                    <p class="text-xs text-slate-400 mt-2 leading-relaxed">Register yourself and your cab to receive direct Darjeeling sightseeing, NJP/Airport transfer, and local booking requests on WhatsApp.</p>
+                    <p class="text-xs text-slate-400 mt-2 leading-relaxed">Sign in to register your cab, track your verification status, and receive assigned Darjeeling sightseeing and transfer trips.</p>
                     <div class="grid grid-cols-3 gap-2.5 mt-5">
                         <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
                             <i data-lucide="wallet" class="w-4 h-4 text-yellow-brand mx-auto mb-1"></i>
@@ -483,130 +490,141 @@
                 </div>
             </div>
 
-            <!-- Saved Application Confirmation (shown after submitting) -->
-            <div id="driver-saved-card" class="hidden bg-green-50 border border-green-200 rounded-[2rem] p-5 mb-6 text-left">
-                <div class="flex items-start gap-3">
-                    <div class="w-10 h-10 shrink-0 rounded-full bg-green-500 text-white flex items-center justify-center">
-                        <i data-lucide="circle-check" class="w-5 h-5"></i>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <h4 class="text-sm font-black text-green-900">Application Ready</h4>
-                        <p id="driver-saved-summary" class="text-xs text-green-800 mt-0.5 break-words"></p>
-                        <div class="flex flex-wrap gap-2 mt-3">
-                            <button type="button" onclick="resendDriverWhatsApp()" class="px-4 py-2 rounded-xl bg-green-600 text-white text-[11px] font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="message-circle" class="w-3.5 h-3.5"></i> Open WhatsApp Again
-                            </button>
-                            <button type="button" onclick="clearSavedDriverApp()" class="px-3 py-2 rounded-xl bg-white text-green-800 border border-green-200 text-[11px] font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Clear
-                            </button>
-                        </div>
-                    </div>
+            <!-- Driver Login Gate -->
+            <div id="driver-auth-gate" class="bg-white rounded-[3rem] p-8 card-shadow border border-gray-100 mb-6 text-center">
+                <div class="w-16 h-16 bg-yellow-brand/20 text-yellow-700 rounded-3xl flex items-center justify-center mx-auto mb-4">
+                    <i data-lucide="lock" class="w-8 h-8"></i>
                 </div>
+                <h3 class="text-xl font-black text-slate-900">Driver Sign In Required</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed max-w-xs mx-auto">Sign in with your Google account to register your cab, check your live verification status, and view trips assigned to you.</p>
+                <button type="button" onclick="signInWithGoogle()" class="mt-6 w-full bg-slate-900 text-white py-4 rounded-[1.75rem] font-black text-sm uppercase tracking-wider flex items-center justify-center gap-3 shadow-xl tap-scale">
+                    <i data-lucide="log-in" class="w-5 h-5 text-yellow-brand"></i>
+                    Sign in with Google
+                </button>
+                <div class="auth-fallback-box hidden mt-4 p-3 rounded-2xl bg-amber-50 border border-amber-200">
+                    <p class="text-[11px] text-amber-900 font-semibold mb-1.5">Popup blocked in embedded preview?</p>
+                    <a href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-black text-blue-700 underline">Open in Browser to Sign In</a>
+                </div>
+                <button type="button" onclick="switchPage('admin')" class="mt-5 text-[11px] font-bold text-slate-400 hover:text-slate-700 underline">Super Admin? Open Admin Console</button>
             </div>
 
-            <!-- Driver Registration Form -->
-            <div class="bg-white rounded-[3rem] p-7 card-shadow border border-gray-100 mb-6 text-left">
-                <div class="flex items-center justify-between mb-6">
-                    <h3 class="font-bold text-xl text-slate-900 tracking-tight">Driver & Vehicle Details</h3>
-                    <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Free</span>
+            <!-- Authenticated Driver Body -->
+            <div id="driver-portal-body" class="hidden space-y-6 pb-6">
+                <div id="driver-account-bar" class="bg-white rounded-[2rem] p-4 card-shadow border border-gray-100"></div>
+
+                <!-- Live Verification Status Card -->
+                <div id="driver-status-card" class="hidden bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 text-left"></div>
+
+                <!-- Assigned Trips -->
+                <div id="driver-trips-section" class="hidden space-y-4">
+                    <div class="flex items-center justify-between px-2">
+                        <h3 class="font-black text-lg text-slate-900">Your Assigned Trips</h3>
+                        <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Live</span>
+                    </div>
+                    <div id="driver-trips-list" class="space-y-4"></div>
                 </div>
 
-                <form id="driver-reg-form" onsubmit="submitDriverRegistration(event)" class="space-y-4">
-                    <div class="relative group">
-                        <i data-lucide="user-plus" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
-                        <input type="text" id="drv-name" placeholder="Full Name *" autocomplete="name" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                <!-- Driver Registration / Edit Form -->
+                <div id="driver-form-card" class="bg-white rounded-[3rem] p-7 card-shadow border border-gray-100 text-left">
+                    <div class="flex items-center justify-between mb-6">
+                        <h3 id="driver-form-heading" class="font-bold text-xl text-slate-900 tracking-tight">Complete Driver Registration</h3>
+                        <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Free</span>
                     </div>
 
-                    <div class="relative group">
-                        <i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
-                        <input type="tel" id="drv-phone" placeholder="Mobile / WhatsApp *" autocomplete="tel" inputmode="numeric" maxlength="15" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
-                    </div>
-
-                    <div class="relative group">
-                        <i data-lucide="car-front" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
-                        <select id="drv-vehicle-type" class="form-input w-full pl-14 pr-10 py-4 rounded-[1.5rem] outline-none font-semibold text-sm appearance-none text-slate-700">
-                            <option value="">Select Vehicle Type *</option>
-                            <option value="Hatchback (WagonR / Alto / Celerio)">Hatchback (WagonR / Alto / Celerio)</option>
-                            <option value="Sedan (Dzire / Etios / Amaze)">Sedan (Dzire / Etios / Amaze)</option>
-                            <option value="SUV (Innova / Xylo / Bolero)">SUV (Innova / Xylo / Bolero)</option>
-                            <option value="Luxury SUV (Innova Crysta / Hycross)">Luxury SUV (Innova Crysta / Hycross)</option>
-                            <option value="Sumo / Bolero Gold (Hill Special)">Sumo / Bolero Gold (Hill Special)</option>
-                            <option value="Bike / Scooter">Bike / Scooter</option>
-                        </select>
-                        <i data-lucide="chevron-down" class="absolute right-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"></i>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-3">
+                    <form id="driver-reg-form" onsubmit="submitDriverPortalForm(event)" class="space-y-4">
                         <div class="relative group">
-                            <i data-lucide="hash" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600"></i>
-                            <input type="text" id="drv-plate" placeholder="Reg No. *" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-10 pr-3 py-4 rounded-[1.5rem] outline-none font-semibold text-xs uppercase">
+                            <i data-lucide="user-plus" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                            <input type="text" id="drv-name" maxlength="80" placeholder="Full Name *" autocomplete="name" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
                         </div>
+
                         <div class="relative group">
-                            <i data-lucide="briefcase" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
-                            <select id="drv-exp" class="form-input w-full pl-10 pr-6 py-4 rounded-[1.5rem] outline-none font-semibold text-xs appearance-none text-slate-700">
-                                <option value="">Exp. *</option>
-                                <option value="Less than 2 Years">&lt; 2 Years</option>
-                                <option value="2–5 Years">2–5 Years</option>
-                                <option value="5–10 Years">5–10 Years</option>
-                                <option value="10+ Years">10+ Years</option>
+                            <i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                            <input type="tel" id="drv-phone" placeholder="Mobile / WhatsApp *" autocomplete="tel" inputmode="numeric" maxlength="15" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                        </div>
+
+                        <div class="relative group">
+                            <i data-lucide="car-front" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
+                            <select id="drv-vehicle-type" class="form-input w-full pl-14 pr-10 py-4 rounded-[1.5rem] outline-none font-semibold text-sm appearance-none text-slate-700">
+                                <option value="">Select Vehicle Type *</option>
+                                <option value="Hatchback (WagonR / Alto / Celerio)">Hatchback (WagonR / Alto / Celerio)</option>
+                                <option value="Sedan (Dzire / Etios / Amaze)">Sedan (Dzire / Etios / Amaze)</option>
+                                <option value="SUV (Innova / Xylo / Bolero)">SUV (Innova / Xylo / Bolero)</option>
+                                <option value="Luxury SUV (Innova Crysta / Hycross)">Luxury SUV (Innova Crysta / Hycross)</option>
+                                <option value="Sumo / Bolero Gold (Hill Special)">Sumo / Bolero Gold (Hill Special)</option>
+                                <option value="Bike / Scooter">Bike / Scooter</option>
                             </select>
-                            <i data-lucide="chevron-down" class="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"></i>
+                            <i data-lucide="chevron-down" class="absolute right-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"></i>
                         </div>
-                    </div>
 
-                    <div class="relative group">
-                        <i data-lucide="award" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
-                        <input type="text" id="drv-model" placeholder="Vehicle Model & Year (e.g. Crysta 2022)" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
-                    </div>
-
-                    <div class="relative group">
-                        <i data-lucide="id-card" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
-                        <input type="text" id="drv-license" placeholder="Driving License Number (Optional)" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm uppercase">
-                    </div>
-
-                    <div class="relative group">
-                        <i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500"></i>
-                        <input type="text" id="drv-base" placeholder="Base Location / Taxi Stand *" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
-                    </div>
-
-                    <!-- Preferred Services Chips -->
-                    <div class="pt-1">
-                        <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2.5 px-1">Preferred Trips</p>
-                        <div class="flex flex-wrap gap-2" id="drv-services">
-                            <button type="button" onclick="toggleDriverService(this)" data-service="Sightseeing" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="check" class="w-3.5 h-3.5"></i> Sightseeing
-                            </button>
-                            <button type="button" onclick="toggleDriverService(this)" data-service="Airport / NJP Transfers" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="check" class="w-3.5 h-3.5"></i> Airport / NJP
-                            </button>
-                            <button type="button" onclick="toggleDriverService(this)" data-service="Hyperlocal" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="check" class="w-3.5 h-3.5"></i> Hyperlocal
-                            </button>
-                            <button type="button" onclick="toggleDriverService(this)" data-service="Outstation" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
-                                <i data-lucide="check" class="w-3.5 h-3.5"></i> Outstation
-                            </button>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="relative group">
+                                <i data-lucide="hash" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-plate" maxlength="20" placeholder="Reg No. *" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-10 pr-3 py-4 rounded-[1.5rem] outline-none font-semibold text-xs uppercase">
+                            </div>
+                            <div class="relative group">
+                                <i data-lucide="briefcase" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
+                                <select id="drv-exp" class="form-input w-full pl-10 pr-6 py-4 rounded-[1.5rem] outline-none font-semibold text-xs appearance-none text-slate-700">
+                                    <option value="">Exp. *</option>
+                                    <option value="Less than 2 Years">&lt; 2 Years</option>
+                                    <option value="2–5 Years">2–5 Years</option>
+                                    <option value="5–10 Years">5–10 Years</option>
+                                    <option value="10+ Years">10+ Years</option>
+                                </select>
+                                <i data-lucide="chevron-down" class="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"></i>
+                            </div>
                         </div>
-                    </div>
 
-                    <!-- Document Checklist Note -->
-                    <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex items-start gap-3">
-                        <i data-lucide="file-text" class="w-5 h-5 text-slate-500 shrink-0 mt-0.5"></i>
-                        <p class="text-[11px] text-slate-600 leading-relaxed">
-                            <strong class="text-slate-800">Keep ready for WhatsApp verification:</strong> clear photos of your <strong>Driving License (DL)</strong>, <strong>Vehicle RC</strong>, and <strong>1 front photo of your cab</strong>.
-                        </p>
-                    </div>
+                        <div class="relative group">
+                            <i data-lucide="award" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                            <input type="text" id="drv-model" maxlength="80" placeholder="Vehicle Model & Year (e.g. Crysta 2022)" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                        </div>
 
-                    <!-- Declaration -->
-                    <label class="flex items-start gap-3 px-1 cursor-pointer select-none">
-                        <input type="checkbox" id="drv-terms" class="mt-0.5 w-4 h-4 accent-yellow-400 rounded shrink-0">
-                        <span class="text-[11px] text-slate-500 leading-relaxed">I confirm that I hold a valid commercial driving license and active vehicle documents.</span>
-                    </label>
+                        <div class="relative group">
+                            <i data-lucide="id-card" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                            <input type="text" id="drv-license" maxlength="30" placeholder="Driving License Number (Optional)" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm uppercase">
+                        </div>
 
-                    <button type="submit" class="w-full bg-yellow-brand text-black py-5 rounded-[2rem] font-black text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl tap-scale mt-2">
-                        <i data-lucide="message-circle" class="w-6 h-6 fill-green-500 text-green-500"></i>
-                        Register via WhatsApp
-                    </button>
-                </form>
+                        <div class="relative group">
+                            <i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500"></i>
+                            <input type="text" id="drv-base" maxlength="100" placeholder="Base Location / Taxi Stand *" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                        </div>
+
+                        <div class="pt-1">
+                            <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2.5 px-1">Preferred Trips</p>
+                            <div class="flex flex-wrap gap-2" id="drv-services">
+                                <button type="button" onclick="toggleDriverService(this)" data-service="Sightseeing" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Sightseeing
+                                </button>
+                                <button type="button" onclick="toggleDriverService(this)" data-service="Airport / NJP Transfers" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Airport / NJP
+                                </button>
+                                <button type="button" onclick="toggleDriverService(this)" data-service="Hyperlocal" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Hyperlocal
+                                </button>
+                                <button type="button" onclick="toggleDriverService(this)" data-service="Outstation" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Outstation
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex items-start gap-3">
+                            <i data-lucide="file-text" class="w-5 h-5 text-slate-500 shrink-0 mt-0.5"></i>
+                            <p class="text-[11px] text-slate-600 leading-relaxed">
+                                <strong class="text-slate-800">Keep ready for verification:</strong> after submitting, share clear photos of your <strong>Driving License (DL)</strong>, <strong>Vehicle RC</strong>, and <strong>1 front photo of your cab</strong> via WhatsApp.
+                            </p>
+                        </div>
+
+                        <label class="flex items-start gap-3 px-1 cursor-pointer select-none">
+                            <input type="checkbox" id="drv-terms" class="mt-0.5 w-4 h-4 accent-yellow-400 rounded shrink-0">
+                            <span class="text-[11px] text-slate-500 leading-relaxed">I confirm that I hold a valid commercial driving license and active vehicle documents.</span>
+                        </label>
+
+                        <button type="submit" class="w-full bg-yellow-brand text-black py-5 rounded-[2rem] font-black text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl tap-scale mt-2">
+                            <i data-lucide="shield-check" class="w-5 h-5"></i>
+                            <span id="driver-form-submit-label">Submit Registration</span>
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <!-- Direct Dispatch Support for Drivers -->
@@ -622,6 +640,268 @@
                 </a>
             </div>
         </div>
+
+        <!-- SUPER ADMIN CONSOLE -->
+        <div id="page-admin" class="page-hidden page-content px-4 pt-6 min-h-[70vh] text-left">
+            <div class="flex items-center justify-between px-2 mb-5">
+                <div>
+                    <h2 class="text-2xl font-black text-slate-900">Owner Panel</h2>
+                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">shiwathr@gmail.com</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="admin-refresh-btn" onclick="refreshAdminOverview()" aria-label="Refresh admin data" class="hidden w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center tap-scale">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
+                    <button type="button" onclick="signOutUser()" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-black uppercase tracking-wider tap-scale">Sign Out</button>
+                </div>
+            </div>
+
+            <!-- Admin Sign-In Gate -->
+            <div id="admin-auth-gate" class="bg-white rounded-[3rem] p-8 card-shadow border border-gray-100 text-center mb-20">
+                <div class="w-16 h-16 bg-slate-900 text-yellow-brand rounded-3xl flex items-center justify-center mx-auto mb-4">
+                    <i data-lucide="shield-check" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-xl font-black text-slate-900">Owner Sign In Required</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed max-w-xs mx-auto">Sign in as <strong>shiwathr@gmail.com</strong> to accept bookings, verify &amp; edit drivers, manage trips, and review all backend activity.</p>
+                <button type="button" onclick="signInWithGoogle()" class="mt-6 w-full bg-slate-900 text-white py-4 rounded-[1.75rem] font-black text-sm uppercase tracking-wider flex items-center justify-center gap-3 shadow-xl tap-scale">
+                    <i data-lucide="log-in" class="w-5 h-5 text-yellow-brand"></i>
+                    Sign in with Google
+                </button>
+                <div class="auth-fallback-box hidden mt-4 p-3 rounded-2xl bg-amber-50 border border-amber-200">
+                    <p class="text-[11px] text-amber-900 font-semibold mb-1.5">Popup blocked in embedded preview?</p>
+                    <a href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-black text-blue-700 underline">Open in Browser to Sign In</a>
+                </div>
+            </div>
+
+            <!-- Admin Access Denied -->
+            <div id="admin-denied-card" class="hidden bg-red-50 border border-red-200 rounded-[2.5rem] p-7 text-center mb-20">
+                <div class="w-14 h-14 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="shield-alert" class="w-7 h-7"></i>
+                </div>
+                <h3 class="text-lg font-black text-red-900">Restricted Access</h3>
+                <p class="text-xs text-red-800 mt-2 leading-relaxed">Signed in as <strong id="admin-denied-email"></strong>. Only the owner account (<strong>shiwathr@gmail.com</strong>) can access this panel.</p>
+                <button type="button" onclick="switchPage('driver')" class="mt-5 px-5 py-3 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider tap-scale">Go to Driver Portal</button>
+            </div>
+
+            <!-- Authenticated Super Admin Body -->
+            <div id="admin-body" class="hidden space-y-5 pb-20">
+                <!-- Live Stats -->
+                <div class="grid grid-cols-4 gap-2">
+                    <div class="bg-blue-50 rounded-2xl p-3 border border-blue-100 text-center">
+                        <p id="stat-pending-bookings" class="text-lg font-black text-blue-700">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-blue-700/70">Bookings</p>
+                    </div>
+                    <div class="bg-amber-50 rounded-2xl p-3 border border-amber-100 text-center">
+                        <p id="stat-pending-drivers" class="text-lg font-black text-amber-700">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-amber-700/70">Pending</p>
+                    </div>
+                    <div class="bg-green-50 rounded-2xl p-3 border border-green-100 text-center">
+                        <p id="stat-verified-drivers" class="text-lg font-black text-green-700">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-green-700/70">Verified</p>
+                    </div>
+                    <div class="bg-slate-900 rounded-2xl p-3 text-center">
+                        <p id="stat-active-trips" class="text-lg font-black text-yellow-brand">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-slate-300">Trips</p>
+                    </div>
+                </div>
+
+                <!-- 4 Switcher Tabs -->
+                <div class="bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 grid grid-cols-4 gap-1">
+                    <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
+                    <button type="button" id="admin-tab-drivers" onclick="switchAdminTab('drivers')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Drivers</button>
+                    <button type="button" id="admin-tab-trips" onclick="switchAdminTab('trips')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Trips</button>
+                    <button type="button" id="admin-tab-activity" onclick="switchAdminTab('activity')" class="py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wide text-slate-500">Activity</button>
+                </div>
+
+                <!-- Bookings Panel -->
+                <div id="admin-panel-bookings" class="space-y-4">
+                    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                        <button type="button" data-filter="all" onclick="setBookingFilter('all')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
+                        <button type="button" data-filter="pending" onclick="setBookingFilter('pending')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Pending</button>
+                        <button type="button" data-filter="accepted" onclick="setBookingFilter('accepted')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Accepted</button>
+                        <button type="button" data-filter="converted" onclick="setBookingFilter('converted')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Converted</button>
+                        <button type="button" data-filter="rejected" onclick="setBookingFilter('rejected')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Rejected</button>
+                    </div>
+                    <div id="admin-bookings-list" class="space-y-4"></div>
+                </div>
+
+                <!-- Drivers Verification & Edit Panel -->
+                <div id="admin-panel-drivers" class="hidden space-y-4">
+                    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                        <button type="button" data-filter="all" onclick="setDriverFilter('all')" class="admin-drv-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
+                        <button type="button" data-filter="pending" onclick="setDriverFilter('pending')" class="admin-drv-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Pending</button>
+                        <button type="button" data-filter="verified" onclick="setDriverFilter('verified')" class="admin-drv-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Verified</button>
+                        <button type="button" data-filter="rejected" onclick="setDriverFilter('rejected')" class="admin-drv-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Rejected</button>
+                    </div>
+                    <div id="admin-drivers-list" class="space-y-4"></div>
+                </div>
+
+                <!-- Trips Adder & Manager Panel -->
+                <div id="admin-panel-trips" class="hidden space-y-6">
+                    <div class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100">
+                        <div class="flex items-center gap-2 mb-5">
+                            <div class="w-9 h-9 rounded-xl bg-yellow-brand text-black flex items-center justify-center"><i data-lucide="plus" class="w-5 h-5"></i></div>
+                            <h3 class="text-lg font-black text-slate-900">Add New Trip</h3>
+                        </div>
+                        <form id="admin-trip-form" onsubmit="submitNewTrip(event)" class="space-y-3.5">
+                            <input type="text" id="trip-customer" minlength="2" maxlength="80" placeholder="Guest Name *" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <input type="tel" id="trip-phone" maxlength="15" placeholder="Guest Phone (Optional)" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <input type="text" id="trip-pickup" minlength="2" maxlength="120" placeholder="Pickup Location *" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <input type="text" id="trip-drop" minlength="2" maxlength="120" placeholder="Drop Location *" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="date" id="trip-date" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                                <input type="time" id="trip-time" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <select id="trip-vehicle" class="form-input w-full px-3 py-3.5 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                    <option value="Any Cab">Any Cab</option>
+                                    <option value="Hatchback">Hatchback</option>
+                                    <option value="Sedan">Sedan</option>
+                                    <option value="SUV / Innova">SUV / Innova</option>
+                                    <option value="Luxury Crysta">Luxury Crysta</option>
+                                    <option value="Sumo / Bolero">Sumo / Bolero</option>
+                                </select>
+                                <input type="number" id="trip-fare" min="0" max="500000" step="1" placeholder="Fare (₹)" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                            </div>
+                            <select id="trip-driver" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                <option value="">Unassigned (Open Trip)</option>
+                            </select>
+                            <textarea id="trip-notes" rows="2" maxlength="400" placeholder="Notes (flight no., luggage, pickup landmark...)" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
+                            <button type="submit" class="w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg tap-scale flex items-center justify-center gap-2">
+                                <i data-lucide="plus-circle" class="w-5 h-5"></i> Create Trip
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                        <button type="button" data-filter="all" onclick="setTripFilter('all')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-900 text-yellow-brand">All</button>
+                        <button type="button" data-filter="open" onclick="setTripFilter('open')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Open</button>
+                        <button type="button" data-filter="assigned" onclick="setTripFilter('assigned')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Assigned</button>
+                        <button type="button" data-filter="accepted" onclick="setTripFilter('accepted')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Accepted</button>
+                        <button type="button" data-filter="in_progress" onclick="setTripFilter('in_progress')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">In Progress</button>
+                        <button type="button" data-filter="completed" onclick="setTripFilter('completed')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Completed</button>
+                    </div>
+                    <div id="admin-trips-list" class="space-y-4"></div>
+                </div>
+
+                <!-- Activity Audit Log Panel -->
+                <div id="admin-panel-activity" class="hidden space-y-3">
+                    <div id="admin-activity-list" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <!-- Modal: Edit Driver -->
+            <div id="admin-edit-driver-modal" onclick="closeAdminModal('admin-edit-driver-modal')" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                <div onclick="event.stopPropagation()" class="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 safe-bottom shadow-2xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-black text-slate-900">Edit Driver Details</h3>
+                        <button type="button" onclick="closeAdminModal('admin-edit-driver-modal')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <form id="admin-edit-driver-form" onsubmit="saveAdminDriverEdit(event)" class="space-y-3">
+                        <input type="hidden" id="edit-drv-id">
+                        <input type="text" id="edit-drv-name" maxlength="80" placeholder="Full Name *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="tel" id="edit-drv-phone" maxlength="15" placeholder="10-digit Mobile *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <select id="edit-drv-vehicle" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                            <option value="Hatchback (WagonR / Alto / Celerio)">Hatchback (WagonR / Alto / Celerio)</option>
+                            <option value="Sedan (Dzire / Etios / Amaze)">Sedan (Dzire / Etios / Amaze)</option>
+                            <option value="SUV (Innova / Xylo / Bolero)">SUV (Innova / Xylo / Bolero)</option>
+                            <option value="Luxury SUV (Innova Crysta / Hycross)">Luxury SUV (Innova Crysta / Hycross)</option>
+                            <option value="Sumo / Bolero Gold (Hill Special)">Sumo / Bolero Gold (Hill Special)</option>
+                            <option value="Bike / Scooter">Bike / Scooter</option>
+                        </select>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <input type="text" id="edit-drv-plate" maxlength="20" placeholder="Reg No. *" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold uppercase outline-none">
+                            <select id="edit-drv-exp" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                <option value="Less than 2 Years">&lt; 2 Years</option>
+                                <option value="2–5 Years">2–5 Years</option>
+                                <option value="5–10 Years">5–10 Years</option>
+                                <option value="10+ Years">10+ Years</option>
+                            </select>
+                        </div>
+                        <input type="text" id="edit-drv-model" maxlength="80" placeholder="Model & Year" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="text" id="edit-drv-license" maxlength="30" placeholder="DL Number" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold uppercase outline-none">
+                        <input type="text" id="edit-drv-base" maxlength="100" placeholder="Base Location *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <select id="edit-drv-status" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                            <option value="pending">Pending Review</option>
+                            <option value="verified">Verified</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <textarea id="edit-drv-note" rows="2" maxlength="300" placeholder="Admin note..." class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
+                        <button type="submit" class="w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale">Save Changes</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Modal: Edit Trip -->
+            <div id="admin-edit-trip-modal" onclick="closeAdminModal('admin-edit-trip-modal')" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                <div onclick="event.stopPropagation()" class="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 safe-bottom shadow-2xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-black text-slate-900">Edit Trip</h3>
+                        <button type="button" onclick="closeAdminModal('admin-edit-trip-modal')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <form id="admin-edit-trip-form" onsubmit="saveAdminTripEdit(event)" class="space-y-3">
+                        <input type="hidden" id="edit-trip-id">
+                        <input type="text" id="edit-trip-customer" maxlength="80" placeholder="Guest Name *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="tel" id="edit-trip-phone" maxlength="15" placeholder="Guest Phone" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="text" id="edit-trip-pickup" maxlength="120" placeholder="Pickup *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <input type="text" id="edit-trip-drop" maxlength="120" placeholder="Drop *" class="form-input w-full px-4 py-3 rounded-2xl text-sm font-semibold outline-none">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <input type="date" id="edit-trip-date" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none">
+                            <input type="time" id="edit-trip-time" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <select id="edit-trip-vehicle" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                <option value="Any Cab">Any Cab</option>
+                                <option value="Hatchback">Hatchback</option>
+                                <option value="Sedan">Sedan</option>
+                                <option value="SUV / Innova">SUV / Innova</option>
+                                <option value="Luxury Crysta">Luxury Crysta</option>
+                                <option value="Sumo / Bolero">Sumo / Bolero</option>
+                            </select>
+                            <input type="number" id="edit-trip-fare" min="0" max="500000" step="1" placeholder="Fare (₹)" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none">
+                        </div>
+                        <select id="edit-trip-driver" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700"></select>
+                        <select id="edit-trip-status" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                            <option value="open">Open</option>
+                            <option value="assigned">Assigned</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                        <textarea id="edit-trip-notes" rows="2" maxlength="400" placeholder="Notes..." class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
+                        <button type="submit" class="w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale">Save Trip</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Modal: Convert Booking to Trip -->
+            <div id="admin-convert-modal" onclick="closeAdminModal('admin-convert-modal')" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                <div onclick="event.stopPropagation()" class="bg-white w-full max-w-md rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 safe-bottom shadow-2xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-black text-slate-900">Convert to Trip</h3>
+                        <button type="button" onclick="closeAdminModal('admin-convert-modal')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <p id="convert-booking-summary" class="text-xs text-slate-600 bg-slate-50 rounded-2xl p-3 mb-4"></p>
+                    <form id="admin-convert-form" onsubmit="confirmConvertBooking(event)" class="space-y-3">
+                        <input type="hidden" id="convert-booking-id">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <select id="convert-trip-vehicle" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                <option value="Any Cab">Any Cab</option>
+                                <option value="Hatchback">Hatchback</option>
+                                <option value="Sedan">Sedan</option>
+                                <option value="SUV / Innova">SUV / Innova</option>
+                                <option value="Luxury Crysta">Luxury Crysta</option>
+                                <option value="Sumo / Bolero">Sumo / Bolero</option>
+                            </select>
+                            <input type="number" id="convert-trip-fare" min="0" max="500000" step="1" placeholder="Fare (₹)" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none">
+                        </div>
+                        <select id="convert-trip-driver" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none text-slate-700"></select>
+                        <button type="submit" class="w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale">Accept &amp; Create Trip</button>
+                    </form>
+                </div>
+            </div>
+        </div>
     </main>
 
     <!-- Footer -->
@@ -633,12 +913,15 @@
             <div class="mb-8 flex flex-col items-center gap-2">
                 <p class="text-[10px] uppercase font-black text-slate-600 tracking-widest text-center">Udyam Registration</p>
                 <p class="text-xs text-yellow-brand font-bold text-center">UDYAM-WB-06-0038303</p>
-                <div class="flex items-center gap-3 mt-2">
+                <div class="flex flex-wrap items-center justify-center gap-2 mt-2">
                     <a href="https://maps.app.goo.gl/VGrfDdzLziDBUyLP9" target="_blank" rel="noopener noreferrer" class="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center hover:bg-blue-600 transition">
                         <i data-lucide="map-pin" class="w-5 h-5 text-white"></i>
                     </a>
                     <button onclick="switchPage('driver')" class="px-4 h-10 bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5">
-                        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Driver Corner
+                        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Driver Portal
+                    </button>
+                    <button onclick="switchPage('admin')" class="px-4 h-10 bg-white/5 hover:bg-white/15 text-slate-300 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5">
+                        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Admin
                     </button>
                 </div>
             </div>
@@ -798,7 +1081,7 @@
         }
 
         function switchPage(pageId) {
-            const pages = ['home', 'tours', 'pickup', 'hyperlocal', 'help', 'about', 'driver'];
+            const pages = ['home', 'tours', 'pickup', 'hyperlocal', 'help', 'about', 'driver', 'admin'];
             pages.forEach(p => {
                 const pageEl = document.getElementById(`page-${p}`);
                 const navEl = document.getElementById(`nav-${p}`);
@@ -829,12 +1112,23 @@
 
         function submitToWhatsApp() {
             const name = document.getElementById('cust-name').value.trim();
+            const phone = document.getElementById('cust-phone').value.trim();
             const pickup = document.getElementById('pickup-loc').value.trim();
             const drop = document.getElementById('drop-loc').value.trim();
             const date = document.getElementById('ride-date').value || 'Not specified';
             const time = document.getElementById('ride-time').value || 'Not specified';
             if (!name || !pickup || !drop) { showToast("Fill all details!", "error"); return; }
-            const msg = `*TAXI BOOKING*\n👤 Name: ${name}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}\n📅 Date: ${date}\n🕒 Time: ${time}\n--------------------------\nHello, I want to book a ride.`;
+            if (phone && !/^[+0-9 -]{6,15}$/.test(phone)) { showToast("Enter a valid phone number", "error"); return; }
+
+            // Save booking to backend dispatch panel (non-blocking so WhatsApp always opens cleanly)
+            fetch('./api/bookings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ customerName: name, customerPhone: phone, pickup, drop, rideDate: date, rideTime: time })
+            }).catch((err) => console.warn('Booking log skipped:', err));
+
+            const msg = `*TAXI BOOKING*\n👤 Name: ${name}${phone ? `\n📞 Phone: ${phone}` : ''}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}\n📅 Date: ${date}\n🕒 Time: ${time}\n--------------------------\nHello, I want to book a ride.`;
+            showToast("Booking sent to dispatch!");
             window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
         }
 
@@ -868,116 +1162,23 @@
             lucide.createIcons();
         };
 
-        // --- DRIVER REGISTRATION CORNER ---
-        const DRIVER_STORAGE_KEY = 'darjeeling_taxi_last_driver_app';
-
         function toggleDriverService(btn) {
             btn.classList.toggle('active');
             const icon = btn.querySelector('svg');
             if (icon) icon.style.opacity = btn.classList.contains('active') ? '1' : '0.25';
         }
 
-        function normalizeIndianPhone(raw) {
-            const digits = raw.replace(/\D/g, '');
-            if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
-            if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
-            return digits;
-        }
-
-        function buildDriverWhatsAppMsg(app) {
-            return [
-                '*DRIVER REGISTRATION*',
-                `👤 Name: ${app.name}`,
-                `📞 Phone: +91 ${app.phone}`,
-                `🚗 Vehicle: ${app.vehicleType}`,
-                `🔢 Reg No.: ${app.plate}`,
-                `🚘 Model/Year: ${app.model || 'Not specified'}`,
-                `🧳 Experience: ${app.exp}`,
-                `🪪 License No.: ${app.license || 'Will share photo'}`,
-                `📍 Base Stand: ${app.base}`,
-                `🗺️ Services: ${app.services.join(', ')}`,
-                '--------------------------',
-                'Hello, I want to register as a driver partner. I will share my DL, RC, and vehicle photo next.'
-            ].join('\n');
-        }
-
-        function renderSavedDriverApp() {
-            const card = document.getElementById('driver-saved-card');
-            const summary = document.getElementById('driver-saved-summary');
-            if (!card || !summary) return;
-            try {
-                const raw = localStorage.getItem(DRIVER_STORAGE_KEY);
-                if (!raw) { card.classList.add('hidden'); return; }
-                const app = JSON.parse(raw);
-                summary.textContent = `${app.name} • ${app.plate} (${app.vehicleType}) — +91 ${app.phone}`;
-                card.classList.remove('hidden');
-            } catch {
-                card.classList.add('hidden');
-            }
-        }
-
-        function submitDriverRegistration(event) {
-            event.preventDefault();
-            const name = document.getElementById('drv-name').value.trim();
-            const phone = normalizeIndianPhone(document.getElementById('drv-phone').value);
-            const vehicleType = document.getElementById('drv-vehicle-type').value;
-            const plate = document.getElementById('drv-plate').value.trim().toUpperCase();
-            const exp = document.getElementById('drv-exp').value;
-            const model = document.getElementById('drv-model').value.trim();
-            const license = document.getElementById('drv-license').value.trim().toUpperCase();
-            const base = document.getElementById('drv-base').value.trim();
-            const terms = document.getElementById('drv-terms').checked;
-            const services = Array.from(document.querySelectorAll('#drv-services .service-chip.active')).map(el => el.dataset.service);
-
-            if (!name || !vehicleType || !plate || !exp || !base) {
-                showToast("Please fill all required (*) fields", "error");
-                return;
-            }
-            if (!/^[6-9]\d{9}$/.test(phone)) {
-                showToast("Enter a valid 10-digit mobile number", "error");
-                return;
-            }
-            if (services.length === 0) {
-                showToast("Select at least one preferred trip type", "error");
-                return;
-            }
-            if (!terms) {
-                showToast("Please confirm your license declaration", "error");
-                return;
-            }
-
-            const app = { name, phone, vehicleType, plate, exp, model, license, base, services, submittedAt: new Date().toISOString() };
-            try { localStorage.setItem(DRIVER_STORAGE_KEY, JSON.stringify(app)); } catch {}
-            renderSavedDriverApp();
-
-            const msg = buildDriverWhatsAppMsg(app);
-            window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-            showToast("Registration ready! Send on WhatsApp.");
-            document.getElementById('driver-saved-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-
-        function resendDriverWhatsApp() {
-            try {
-                const app = JSON.parse(localStorage.getItem(DRIVER_STORAGE_KEY) || 'null');
-                if (!app) return;
-                window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(buildDriverWhatsAppMsg(app))}`, '_blank', 'noopener,noreferrer');
-            } catch {}
-        }
-
-        function clearSavedDriverApp() {
-            try { localStorage.removeItem(DRIVER_STORAGE_KEY); } catch {}
-            renderSavedDriverApp();
-            showToast("Saved application cleared");
-        }
-
         document.addEventListener('DOMContentLoaded', () => {
             renderLists();
-            renderSavedDriverApp();
             document.querySelectorAll('#drv-services .service-chip:not(.active) svg').forEach(svg => { svg.style.opacity = '0.25'; });
             const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
             document.getElementById('ride-date').value = tomorrow.toISOString().split('T')[0];
             document.getElementById('ride-time').value = "09:00";
+            if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
+                switchPage('admin');
+            }
         });
     </script>
+    <script type="module" src="./portal.js"></script>
 </body>
 </html>
