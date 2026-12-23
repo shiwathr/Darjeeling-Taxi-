@@ -15,6 +15,7 @@ rules_version = '2';
 //   Collection /bookings/{bookingId} (server-owned via Express Admin SDK)
 //   Collection /activities/{activityId} (server-owned via Express Admin SDK)
 //   Collection /reviews/{reviewId} (server-owned guest reviews via Express Admin SDK)
+//   Collection /settings/{settingId} (server-owned global dispatch settings via Express Admin SDK)
 //
 // Access Matrix:
 //   /drivers/{driverId}:
@@ -36,6 +37,9 @@ rules_version = '2';
 //     - get, list: Super Admin only
 //     - create, update, delete: false (server Admin SDK only)
 //   /reviews/{reviewId}:
+//     - get, list: Super Admin only
+//     - create, update, delete: false (server Admin SDK only)
+//   /settings/{settingId}:
 //     - get, list: Super Admin only
 //     - create, update, delete: false (server Admin SDK only)
 
@@ -273,6 +277,11 @@ service cloud.firestore {
     }
 
     match /reviews/{reviewId} {
+      allow get, list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /settings/{settingId} {
       allow get, list: if isAdmin();
       allow write: if false;
     }

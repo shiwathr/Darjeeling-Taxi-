@@ -178,10 +178,23 @@
 
     <script>
         const WHATSAPP_NUMBER = '918207219672';
+        let bookingWhatsAppMode = 'company';
+        let companyWhatsApp = WHATSAPP_NUMBER;
         let allDrivers = [];
         let activeService = 'all';
         let selectedRating = 5;
         let toastTimer;
+
+        function whatsappTargetFor(driver) {
+            if (
+                bookingWhatsAppMode === 'driver'
+                && driver
+                && /^91[6-9]\d{9}$/.test(String(driver.whatsappNumber || ''))
+            ) {
+                return { phone: String(driver.whatsappNumber), isDirect: true };
+            }
+            return { phone: companyWhatsApp || WHATSAPP_NUMBER, isDirect: false };
+        }
 
         function escapeHtml(val) {
             return String(val ?? '')
@@ -289,6 +302,7 @@
             grid.innerHTML = drivers.map((d) => {
                 const ratingLabel = d.reviewCount > 0 ? `${d.avgRating.toFixed(1)} (${d.reviewCount})` : 'New';
                 const services = (d.services || []).map((s) => `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">${escapeHtml(s)}</span>`).join('');
+                const target = whatsappTargetFor(d);
                 const bookMsg = encodeURIComponent(`*TAXI BOOKING REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I would like to book a ride with ${d.name}.`);
                 return `
                     <article class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 flex flex-col justify-between gap-4">
@@ -323,8 +337,8 @@
                             <button type="button" data-view-driver="${escapeHtml(d.id)}" class="open-profile-btn py-3 rounded-2xl bg-slate-900 text-white text-[11px] font-black uppercase tracking-wider tap-scale flex items-center justify-center gap-1.5">
                                 <i data-lucide="star" class="w-3.5 h-3.5 text-yellow-brand"></i> Reviews
                             </button>
-                            <a href="https://wa.me/${WHATSAPP_NUMBER}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" class="py-3 rounded-2xl bg-yellow-brand text-black text-[11px] font-black uppercase tracking-wider tap-scale flex items-center justify-center gap-1.5">
-                                <i data-lucide="message-circle" class="w-3.5 h-3.5 fill-green-600 text-green-600"></i> Book
+                            <a href="https://wa.me/${target.phone}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" title="${target.isDirect ? 'Direct WhatsApp to driver' : 'Book via Darjeeling Taxi Dispatch'}" class="py-3 rounded-2xl bg-yellow-brand text-black text-[11px] font-black uppercase tracking-wider tap-scale flex items-center justify-center gap-1.5">
+                                <i data-lucide="message-circle" class="w-3.5 h-3.5 fill-green-600 text-green-600"></i> ${target.isDirect ? 'Direct Book' : 'Book'}
                             </a>
                         </div>
                     </article>
@@ -348,7 +362,9 @@
             try {
                 const res = await fetch(`./api/drivers/${encodeURIComponent(driverId)}`, { cache: 'no-store' });
                 if (!res.ok) throw new Error('Driver not found');
-                const { driver: d, reviews } = await res.json();
+                const { driver: d, reviews, bookingWhatsAppMode: mode, companyWhatsApp: cwa } = await res.json();
+                if (mode === 'driver' || mode === 'company') bookingWhatsAppMode = mode;
+                if (cwa) companyWhatsApp = cwa;
                 renderProfileModal(d, reviews || []);
             } catch {
                 body.innerHTML = `<p class="text-sm font-bold text-red-600 text-center py-6">Could not load driver profile.</p>`;
@@ -361,6 +377,7 @@
 
         function renderProfileModal(d, reviews) {
             const body = document.getElementById('profile-modal-body');
+            const target = whatsappTargetFor(d);
             const bookMsg = encodeURIComponent(`*TAXI BOOKING REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I would like to book a ride with ${d.name}.`);
             const reviewsHtml = reviews.length === 0
                 ? `<div class="bg-slate-50 rounded-2xl p-4 text-center text-xs font-bold text-slate-500">No reviews yet. Be the first to review ${escapeHtml(d.name)}!</div>`
@@ -403,9 +420,12 @@
                 ${d.bio ? `<p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(d.bio)}</p>` : ''}
                 ${d.languages ? `<p class="text-xs text-slate-600"><strong>Languages:</strong> ${escapeHtml(d.languages)}</p>` : ''}
 
-                <a href="https://wa.me/${WHATSAPP_NUMBER}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" class="w-full bg-yellow-brand text-black py-3.5 rounded-2xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 tap-scale shadow-md">
-                    <i data-lucide="message-circle" class="w-4 h-4 fill-green-600 text-green-600"></i> Book With ${escapeHtml(d.name)}
-                </a>
+                <div>
+                    <a href="https://wa.me/${target.phone}?text=${bookMsg}" target="_blank" rel="noopener noreferrer" class="w-full bg-yellow-brand text-black py-3.5 rounded-2xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 tap-scale shadow-md">
+                        <i data-lucide="message-circle" class="w-4 h-4 fill-green-600 text-green-600"></i> Book With ${escapeHtml(d.name)}
+                    </a>
+                    <p class="text-[10px] text-center text-slate-400 font-semibold mt-1.5">${target.isDirect ? 'Direct WhatsApp to driver' : 'Sent via Darjeeling Taxi Dispatch'}</p>
+                </div>
 
                 <form id="modal-review-form" class="bg-slate-50 rounded-2xl p-4 border border-slate-100 space-y-2.5">
                     <p class="text-xs font-black text-slate-800">Write a Review</p>
@@ -475,6 +495,8 @@
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const data = await res.json();
                 allDrivers = data.drivers || [];
+                bookingWhatsAppMode = data.bookingWhatsAppMode === 'driver' ? 'driver' : 'company';
+                if (data.companyWhatsApp) companyWhatsApp = data.companyWhatsApp;
                 updateSummaryStats(allDrivers);
                 applyFilters();
             } catch (err) {

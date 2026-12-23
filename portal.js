@@ -77,6 +77,7 @@ const state = {
     allReviews: [],
     allActivities: [],
     adminStats: {},
+    settings: { bookingWhatsAppMode: 'company', companyWhatsApp: WHATSAPP_NUMBER },
     adminTab: 'bookings',
     bookingFilter: 'all',
     driverFilter: 'all',
@@ -275,6 +276,45 @@ function renderSidebarAuthState() {
     `;
 }
 
+function whatsappTargetForDriver(driver) {
+    const companyPhone = state.settings?.companyWhatsApp || WHATSAPP_NUMBER;
+    if (
+        state.settings?.bookingWhatsAppMode === 'driver'
+        && driver
+        && /^91[6-9]\d{9}$/.test(String(driver.whatsappNumber || ''))
+    ) {
+        return { phone: String(driver.whatsappNumber), isDirect: true };
+    }
+    return { phone: companyPhone, isDirect: false };
+}
+
+function resolveHomeBookingWhatsApp(driverId) {
+    const driver = state.publicDrivers.find((d) => d.id === driverId);
+    const { phone, isDirect } = whatsappTargetForDriver(driver);
+    return { phone, isDirect, driverName: driver ? driver.name : '' };
+}
+
+function renderHomePreferredDriverSelect() {
+    const wrap = document.getElementById('cust-driver-wrap');
+    const select = document.getElementById('cust-driver');
+    if (!wrap || !select) return;
+
+    const directMode = state.settings?.bookingWhatsAppMode === 'driver';
+    const eligible = state.publicDrivers.filter((d) => /^91[6-9]\d{9}$/.test(String(d.whatsappNumber || '')));
+
+    if (!directMode || eligible.length === 0) {
+        wrap.classList.add('hidden');
+        select.value = '';
+        return;
+    }
+
+    const prev = select.value;
+    wrap.classList.remove('hidden');
+    select.innerHTML = `<option value="">Any Available Cab (Company Dispatch)</option>` + eligible.map((d) => (
+        `<option value="${escapeHtml(d.id)}" ${prev === d.id ? 'selected' : ''}>${escapeHtml(d.name)} — ${escapeHtml(d.vehicleType)}</option>`
+    )).join('');
+}
+
 // --- PUBLIC VERIFIED DRIVERS & PROFILES ---
 async function loadPublicDrivers() {
     const listEl = document.getElementById('public-drivers-list');
@@ -283,7 +323,13 @@ async function loadPublicDrivers() {
         if (!res.ok) throw new Error('Failed to fetch drivers');
         const data = await res.json();
         state.publicDrivers = data.drivers || [];
+        state.settings = {
+            bookingWhatsAppMode: data.bookingWhatsAppMode === 'driver' ? 'driver' : 'company',
+            companyWhatsApp: data.companyWhatsApp || WHATSAPP_NUMBER
+        };
         updateHomeDriversSubtitle();
+        renderHomePreferredDriverSelect();
+        renderAdminWhatsAppToggle();
         if (listEl) renderPublicDriversList();
     } catch (err) {
         console.warn('Public drivers load skipped:', err);
@@ -370,7 +416,13 @@ async function openDriverProfile(driverId) {
     try {
         const res = await fetch(`./api/drivers/${encodeURIComponent(driverId)}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('Driver profile unavailable');
-        const { driver, reviews } = await res.json();
+        const { driver, reviews, bookingWhatsAppMode, companyWhatsApp } = await res.json();
+        if (bookingWhatsAppMode === 'driver' || bookingWhatsAppMode === 'company') {
+            state.settings = {
+                bookingWhatsAppMode,
+                companyWhatsApp: companyWhatsApp || WHATSAPP_NUMBER
+            };
+        }
         renderDriverProfileDetail(driver, reviews || []);
     } catch (err) {
         console.error(err);
@@ -441,6 +493,7 @@ function renderDriverProfileDetail(d, reviews) {
                 <button type="button" id="book-with-driver-btn" class="mt-5 w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale flex items-center justify-center gap-2">
                     <i data-lucide="message-circle" class="w-4 h-4 fill-green-600 text-green-600"></i> Book With ${escapeHtml(d.name)}
                 </button>
+                <p class="text-[10px] text-center text-slate-400 font-semibold mt-2">${whatsappTargetForDriver(d).isDirect ? 'Direct WhatsApp to driver' : 'Sent via Darjeeling Taxi Dispatch'}</p>
             </div>
         </div>
 
@@ -479,8 +532,9 @@ function renderDriverProfileDetail(d, reviews) {
     `;
 
     document.getElementById('book-with-driver-btn')?.addEventListener('click', () => {
+        const target = whatsappTargetForDriver(d);
         const msg = `*TAXI BOOKING REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I would like to book a ride with ${d.name}.`;
-        window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+        window.open(`https://wa.me/${target.phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
     });
 
     const starBtns = content.querySelectorAll('.star-pick-btn');
@@ -839,6 +893,7 @@ function renderAdminConsole() {
         if (panel) panel.classList.toggle('hidden', !active);
     });
 
+    renderAdminWhatsAppToggle();
     renderAdminBookingsList();
     renderAdminDriversList();
     renderAdminDriverOptions();
@@ -846,6 +901,28 @@ function renderAdminConsole() {
     renderAdminReviewsList();
     renderAdminActivityList();
     refreshIcons();
+}
+
+function renderAdminWhatsAppToggle() {
+    const companyBtn = document.getElementById('wa-mode-company-btn');
+    const driverBtn = document.getElementById('wa-mode-driver-btn');
+    const badge = document.getElementById('wa-routing-badge');
+    const caption = document.getElementById('wa-routing-caption');
+    if (!companyBtn || !driverBtn) return;
+
+    const isDriver = state.settings?.bookingWhatsAppMode === 'driver';
+    companyBtn.className = `py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition ${!isDriver ? 'bg-slate-900 text-yellow-brand shadow-sm' : 'bg-slate-100 text-slate-600'}`;
+    driverBtn.className = `py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition ${isDriver ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`;
+
+    if (badge) {
+        badge.textContent = isDriver ? 'Direct Driver' : 'Company';
+        badge.className = `shrink-0 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${isDriver ? 'bg-green-100 text-green-800' : 'bg-slate-900 text-yellow-brand'}`;
+    }
+    if (caption) {
+        caption.textContent = isDriver
+            ? 'Direct to selected driver (company fallback)'
+            : 'Sending bookings to Company (+91 82072 19672)';
+    }
 }
 
 function renderAdminBookingsList() {
@@ -1120,6 +1197,7 @@ function renderAdminActivityList() {
         if (type === 'booking') return { icon: 'calendar-plus', bg: 'bg-blue-50 text-blue-600' };
         if (type === 'driver') return { icon: 'shield-check', bg: 'bg-amber-50 text-amber-700' };
         if (type === 'review') return { icon: 'star', bg: 'bg-yellow-50 text-yellow-700' };
+        if (type === 'settings') return { icon: 'sliders', bg: 'bg-purple-50 text-purple-700' };
         return { icon: 'car-front', bg: 'bg-slate-900 text-yellow-brand' };
     };
 
@@ -1209,6 +1287,12 @@ async function refreshAdminOverview() {
     refreshInFlight = authApi('/api/admin/overview')
         .then((data) => {
             state.adminStats = data.stats || {};
+            if (data.settings && (data.settings.bookingWhatsAppMode === 'driver' || data.settings.bookingWhatsAppMode === 'company')) {
+                state.settings = {
+                    bookingWhatsAppMode: data.settings.bookingWhatsAppMode,
+                    companyWhatsApp: data.settings.companyWhatsApp || WHATSAPP_NUMBER
+                };
+            }
             state.allDrivers = data.drivers || [];
             state.allTrips = data.trips || [];
             state.allBookings = data.bookings || [];
@@ -1266,6 +1350,7 @@ function attachListenersForUser(user) {
         state.unsubs.push(onSnapshot(collection(db, 'trips'), () => refreshAdminOverview(), (err) => console.error(err)));
         state.unsubs.push(onSnapshot(collection(db, 'bookings'), () => refreshAdminOverview(), (err) => console.error(err)));
         state.unsubs.push(onSnapshot(collection(db, 'reviews'), () => refreshAdminOverview(), (err) => console.error(err)));
+        state.unsubs.push(onSnapshot(doc(db, 'settings', 'dispatch'), () => refreshAdminOverview(), (err) => console.error(err)));
     }
 
     renderSidebarAuthState();
@@ -1567,6 +1652,33 @@ async function deleteReviewDoc(reviewId) {
     } catch { /* toasted */ }
 }
 
+async function setBookingWhatsAppMode(mode) {
+    if (mode !== 'company' && mode !== 'driver') return;
+    if (state.settings?.bookingWhatsAppMode === mode) return;
+    const prevMode = state.settings?.bookingWhatsAppMode || 'company';
+    state.settings = { ...state.settings, bookingWhatsAppMode: mode };
+    renderAdminWhatsAppToggle();
+    try {
+        const res = await authApi('/api/admin/settings', {
+            method: 'PATCH',
+            body: { bookingWhatsAppMode: mode }
+        });
+        state.settings = {
+            bookingWhatsAppMode: res.bookingWhatsAppMode === 'driver' ? 'driver' : 'company',
+            companyWhatsApp: res.companyWhatsApp || WHATSAPP_NUMBER
+        };
+        notify(
+            state.settings.bookingWhatsAppMode === 'driver'
+                ? 'Bookings now route direct to selected driver!'
+                : 'Bookings now route to Company WhatsApp!'
+        );
+        await Promise.all([refreshAdminOverview(), loadPublicDrivers()]);
+    } catch {
+        state.settings = { ...state.settings, bookingWhatsAppMode: prevMode };
+        renderAdminWhatsAppToggle();
+    }
+}
+
 // --- EXPOSE HANDLERS ---
 window.signInWithGoogle = signInWithGoogle;
 window.signOutUser = signOutUser;
@@ -1576,7 +1688,9 @@ window.sendDriverDocsWhatsApp = sendDriverDocsWhatsApp;
 window.setMyTripFilter = setMyTripFilter;
 window.loadPublicDrivers = loadPublicDrivers;
 window.openDriverProfile = openDriverProfile;
+window.resolveHomeBookingWhatsApp = resolveHomeBookingWhatsApp;
 window.switchAdminTab = switchAdminTab;
+window.setBookingWhatsAppMode = setBookingWhatsAppMode;
 window.setBookingFilter = setBookingFilter;
 window.setDriverFilter = setDriverFilter;
 window.setTripFilter = setTripFilter;

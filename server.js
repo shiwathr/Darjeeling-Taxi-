@@ -33,6 +33,9 @@ const ALLOWED_SERVICES = new Set([
 const VERIFICATION_STATUSES = new Set(['pending', 'verified', 'rejected']);
 const TRIP_STATUSES = new Set(['open', 'assigned', 'accepted', 'in_progress', 'completed', 'cancelled']);
 const BOOKING_STATUSES = new Set(['pending', 'accepted', 'converted', 'rejected']);
+const COMPANY_WHATSAPP = '918207219672';
+const WHATSAPP_MODES = new Set(['company', 'driver']);
+const DEFAULT_WHATSAPP_MODE = 'company';
 
 const firebaseConfig = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
@@ -198,10 +201,29 @@ function computeDriverStats(trips, reviews) {
     return statsMap;
 }
 
-// Public PII-free driver profile projection (never exposes email, phone, license, plate, or adminNote)
-function toPublicDriverProfile(d, statsMap) {
+// Global dispatch settings (default: company WhatsApp routing)
+async function getDispatchSettings() {
+    try {
+        const snap = await adminDb.collection('settings').doc('dispatch').get();
+        const mode = snap.exists ? snap.data()?.bookingWhatsAppMode : null;
+        return {
+            bookingWhatsAppMode: WHATSAPP_MODES.has(mode) ? mode : DEFAULT_WHATSAPP_MODE,
+            companyWhatsApp: COMPANY_WHATSAPP
+        };
+    } catch (err) {
+        console.error('Failed to load dispatch settings, defaulting to company:', err?.message);
+        return {
+            bookingWhatsAppMode: DEFAULT_WHATSAPP_MODE,
+            companyWhatsApp: COMPANY_WHATSAPP
+        };
+    }
+}
+
+// Public driver profile projection (never exposes email, license, plate, or adminNote;
+// only exposes whatsappNumber when admin enables direct-to-driver WhatsApp booking)
+function toPublicDriverProfile(d, statsMap, { includeWhatsApp = false } = {}) {
     const s = statsMap.get(d.id) || { tripsCompleted: 0, reviewCount: 0, avgRating: 0 };
-    return {
+    const profile = {
         id: d.id,
         name: d.name || '',
         vehicleType: d.vehicleType || '',
@@ -215,6 +237,11 @@ function toPublicDriverProfile(d, statsMap) {
         reviewCount: s.reviewCount,
         avgRating: s.avgRating
     };
+    if (includeWhatsApp) {
+        const normPhone = normalizeIndianPhone(d.phone);
+        profile.whatsappNumber = /^[6-9]\d{9}$/.test(normPhone) ? `91${normPhone}` : null;
+    }
+    return profile;
 }
 
 // Strict Super Admin auth middleware (cryptographically verifies Firebase ID token)
@@ -252,23 +279,34 @@ app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
 });
 
+app.get('/api/settings/public', async (_req, res) => {
+    const settings = await getDispatchSettings();
+    return res.json(settings);
+});
+
 app.get('/api/drivers', async (_req, res) => {
     try {
-        const [driversSnap, tripsSnap, reviewsSnap] = await Promise.all([
+        const [driversSnap, tripsSnap, reviewsSnap, settings] = await Promise.all([
             adminDb.collection('drivers').where('verificationStatus', '==', 'verified').get(),
             adminDb.collection('trips').where('status', '==', 'completed').get(),
-            adminDb.collection('reviews').get()
+            adminDb.collection('reviews').get(),
+            getDispatchSettings()
         ]);
+        const includeWhatsApp = settings.bookingWhatsAppMode === 'driver';
         const trips = tripsSnap.docs.map(serializeDoc);
         const reviews = reviewsSnap.docs.map(serializeDoc);
         const statsMap = computeDriverStats(trips, reviews);
         const drivers = driversSnap.docs
             .map(serializeDoc)
-            .map((d) => toPublicDriverProfile(d, statsMap))
+            .map((d) => toPublicDriverProfile(d, statsMap, { includeWhatsApp }))
             .sort((a, b) => (b.avgRating - a.avgRating)
                 || (b.tripsCompleted - a.tripsCompleted)
                 || a.name.localeCompare(b.name));
-        return res.json({ drivers });
+        return res.json({
+            drivers,
+            bookingWhatsAppMode: settings.bookingWhatsAppMode,
+            companyWhatsApp: settings.companyWhatsApp
+        });
     } catch (err) {
         return sendError(res, err, 'Could not load drivers');
     }
@@ -277,21 +315,28 @@ app.get('/api/drivers', async (_req, res) => {
 app.get('/api/drivers/:id', async (req, res) => {
     try {
         const driverId = cleanStr(req.params.id, 128);
-        const [driverSnap, tripsSnap, reviewsSnap] = await Promise.all([
+        const [driverSnap, tripsSnap, reviewsSnap, settings] = await Promise.all([
             adminDb.collection('drivers').doc(driverId).get(),
             adminDb.collection('trips').where('assignedDriverId', '==', driverId).where('status', '==', 'completed').get(),
-            adminDb.collection('reviews').where('driverId', '==', driverId).get()
+            adminDb.collection('reviews').where('driverId', '==', driverId).get(),
+            getDispatchSettings()
         ]);
         if (!driverSnap.exists) return res.status(404).json({ error: 'Driver not found' });
         const rawDriver = serializeDoc(driverSnap);
         if (rawDriver.verificationStatus !== 'verified') {
             return res.status(404).json({ error: 'Driver profile is not public yet' });
         }
+        const includeWhatsApp = settings.bookingWhatsAppMode === 'driver';
         const reviews = reviewsSnap.docs
             .map(serializeDoc)
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         const statsMap = computeDriverStats(tripsSnap.docs.map(serializeDoc), reviews);
-        return res.json({ driver: toPublicDriverProfile(rawDriver, statsMap), reviews });
+        return res.json({
+            driver: toPublicDriverProfile(rawDriver, statsMap, { includeWhatsApp }),
+            reviews,
+            bookingWhatsAppMode: settings.bookingWhatsAppMode,
+            companyWhatsApp: settings.companyWhatsApp
+        });
     } catch (err) {
         return sendError(res, err, 'Could not load driver profile');
     }
@@ -374,13 +419,37 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
         const drop = cleanStr(req.body?.drop, 120);
         const rideDate = cleanStr(req.body?.rideDate || 'Not specified', 20);
         const rideTime = cleanStr(req.body?.rideTime || 'Not specified', 20);
-        const notes = cleanStr(req.body?.notes, 300);
+        const rawNotes = cleanStr(req.body?.notes, 300);
+        const preferredDriverId = cleanStr(req.body?.preferredDriverId, 128);
 
         if (customerName.length < 2 || pickup.length < 2 || drop.length < 2) {
             return res.status(400).json({ error: 'Please provide valid name, pickup, and drop locations.' });
         }
         if (customerPhone && !/^[+0-9 -]{6,15}$/.test(customerPhone)) {
             return res.status(400).json({ error: 'Invalid phone number format.' });
+        }
+
+        const settings = await getDispatchSettings();
+        let preferredDriverName = '';
+        let whatsappTarget = COMPANY_WHATSAPP;
+        let targetType = 'company';
+        let notes = rawNotes;
+
+        if (preferredDriverId) {
+            const drvSnap = await adminDb.collection('drivers').doc(preferredDriverId).get();
+            if (drvSnap.exists && drvSnap.data()?.verificationStatus === 'verified') {
+                const drv = drvSnap.data();
+                preferredDriverName = cleanStr(drv.name, 80);
+                const prefLine = `Preferred Driver: ${preferredDriverName}${drv.vehicleType ? ` (${drv.vehicleType})` : ''}`;
+                notes = cleanStr(rawNotes ? `${prefLine} | ${rawNotes}` : prefLine, 300);
+                if (settings.bookingWhatsAppMode === 'driver') {
+                    const normPhone = normalizeIndianPhone(drv.phone);
+                    if (/^[6-9]\d{9}$/.test(normPhone)) {
+                        whatsappTarget = `91${normPhone}`;
+                        targetType = 'driver';
+                    }
+                }
+            }
         }
 
         const ref = await adminDb.collection('bookings').add({
@@ -401,12 +470,19 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
         await logActivity({
             type: 'booking',
             action: 'received',
-            summary: `New booking from ${customerName}: ${pickup} → ${drop} (${rideDate} ${rideTime})`,
+            summary: `New booking from ${customerName}: ${pickup} → ${drop} (${rideDate} ${rideTime})${preferredDriverName ? ` • Driver: ${preferredDriverName}` : ''}`,
             actorEmail: 'customer-web',
             entityId: ref.id
         });
 
-        return res.status(201).json({ id: ref.id, status: 'pending' });
+        return res.status(201).json({
+            id: ref.id,
+            status: 'pending',
+            bookingWhatsAppMode: settings.bookingWhatsAppMode,
+            whatsappTarget,
+            targetType,
+            preferredDriverName
+        });
     } catch (err) {
         return sendError(res, err, 'Could not save booking');
     }
@@ -415,12 +491,13 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
 // --- Protected Super Admin API ---
 app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
     try {
-        const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap] = await Promise.all([
+        const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap, settings] = await Promise.all([
             adminDb.collection('drivers').get(),
             adminDb.collection('trips').get(),
             adminDb.collection('bookings').get(),
             adminDb.collection('reviews').get(),
-            adminDb.collection('activities').orderBy('createdAt', 'desc').limit(100).get()
+            adminDb.collection('activities').orderBy('createdAt', 'desc').limit(100).get(),
+            getDispatchSettings()
         ]);
 
         const trips = tripsSnap.docs
@@ -478,9 +555,42 @@ app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
             totalReviews: reviews.length
         };
 
-        return res.json({ stats, drivers, trips, bookings, reviews: reviewsWithNames, activities });
+        return res.json({ stats, settings, drivers, trips, bookings, reviews: reviewsWithNames, activities });
     } catch (err) {
         return sendError(res, err, 'Failed to load admin overview');
+    }
+});
+
+// Settings: toggle WhatsApp booking routing ('company' | 'driver')
+app.patch('/api/admin/settings', requireSuperAdmin, async (req, res) => {
+    try {
+        const bookingWhatsAppMode = cleanStr(req.body?.bookingWhatsAppMode, 20);
+        if (!WHATSAPP_MODES.has(bookingWhatsAppMode)) {
+            return res.status(400).json({ error: 'Invalid booking WhatsApp mode. Use "company" or "driver".' });
+        }
+
+        await adminDb.collection('settings').doc('dispatch').set({
+            bookingWhatsAppMode,
+            updatedBy: req.adminUser.email,
+            updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        await logActivity({
+            type: 'settings',
+            action: 'whatsapp_routing',
+            summary: bookingWhatsAppMode === 'driver'
+                ? 'Switched booking WhatsApp routing to DIRECT TO DRIVER'
+                : 'Switched booking WhatsApp routing to COMPANY WHATSAPP (+91 82072 19672)',
+            actorEmail: req.adminUser.email,
+            entityId: 'dispatch'
+        });
+
+        return res.json({
+            bookingWhatsAppMode,
+            companyWhatsApp: COMPANY_WHATSAPP
+        });
+    } catch (err) {
+        return sendError(res, err, 'Failed to update dispatch settings');
     }
 });
 
