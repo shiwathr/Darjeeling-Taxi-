@@ -281,7 +281,12 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/settings/public', async (_req, res) => {
     const settings = await getDispatchSettings();
-    return res.json(settings);
+    const rawMapbox = String(process.env.MAPBOX_PUBLIC_TOKEN || '').trim();
+    const mapboxPublicToken = rawMapbox.startsWith('pk.') ? rawMapbox : '';
+    return res.json({
+        ...settings,
+        mapboxPublicToken
+    });
 });
 
 app.get('/api/drivers', async (_req, res) => {
@@ -1077,6 +1082,7 @@ const PUBLIC_FILES = new Map([
     ['/drivers', 'drivers.html'],
     ['/drivers.html', 'drivers.html'],
     ['/portal.js', 'portal.js'],
+    ['/map.js', 'map.js'],
     ['/manifest.json', 'manifest.json'],
     ['/sw.js', 'sw.js'],
     ['/firebase-applet-config.json', 'firebase-applet-config.json']
@@ -1084,7 +1090,7 @@ const PUBLIC_FILES = new Map([
 
 app.get(Array.from(PUBLIC_FILES.keys()), (req, res) => {
     const file = PUBLIC_FILES.get(req.path);
-    if (file === 'sw.js' || file === 'index.html' || file === 'drivers.html' || file === 'portal.js') {
+    if (file === 'sw.js' || file === 'index.html' || file === 'drivers.html' || file === 'portal.js' || file === 'map.js') {
         res.setHeader('Cache-Control', 'no-cache');
     }
     res.sendFile(path.join(__dirname, file));
