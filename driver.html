@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Driver App | Darjeeling Taxi Service</title>
+    <meta name="description" content="Darjeeling Taxi Driver App — manage trips, claim or offer vara, track earnings, and update your driver profile.">
+
+    <!-- PWA & iOS Meta Tags -->
+    <meta name="theme-color" content="#0F172A">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Driver App">
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+    <link rel="manifest" href="./driver-manifest.json">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #FDFDFD;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: hidden;
+        }
+        .bg-yellow-brand { background-color: #FFC801; }
+        .text-yellow-brand { color: #FFC801; }
+        .card-shadow {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02);
+        }
+        .form-input {
+            background-color: #F3F4F6;
+            border: 1.5px solid transparent;
+            transition: all 0.25s ease;
+        }
+        .form-input:focus {
+            background-color: #FFFFFF;
+            border-color: #FFC801;
+            box-shadow: 0 0 0 4px rgba(255, 200, 1, 0.12);
+        }
+        .service-chip {
+            background-color: #F1F5F9;
+            color: #475569;
+            border: 1.5px solid transparent;
+            transition: all 0.2s ease;
+        }
+        .service-chip.active {
+            background-color: #FEF3C7;
+            color: #0F172A;
+            border-color: #FFC801;
+        }
+        .tap-scale:active { transform: scale(0.97); }
+        .safe-top { padding-top: max(1rem, env(safe-area-inset-top)); }
+        .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+        .safe-toast { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+        #toast {
+            transition: all 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            transform: translateY(calc(100% + 7rem)) translateX(-50%);
+            opacity: 0;
+            pointer-events: none;
+        }
+        #toast.show {
+            transform: translateY(0) translateX(-50%);
+            opacity: 1;
+            pointer-events: auto;
+        }
+    </style>
+</head>
+<body class="pb-28 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Toast -->
+    <div id="toast" class="fixed safe-toast left-1/2 z-[100] w-[90%] max-w-sm bg-slate-900 text-white p-4 rounded-2xl flex items-center gap-3 shadow-2xl text-left">
+        <div id="toast-icon" class="w-9 h-9 rounded-full bg-yellow-brand flex items-center justify-center text-black shrink-0">
+            <i data-lucide="info" class="w-4 h-4"></i>
+        </div>
+        <p id="toast-message" class="text-sm font-bold flex-1"></p>
+    </div>
+
+    <!-- Header -->
+    <header class="sticky top-0 z-40 bg-slate-950 text-white safe-top pb-4 px-5 border-b border-white/10">
+        <div class="max-w-md mx-auto flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 shrink-0 rounded-2xl bg-yellow-brand text-black flex items-center justify-center shadow-lg">
+                    <i data-lucide="car-taxi-front" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-black text-base tracking-tight truncate">Driver App</h1>
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Darjeeling Taxi Service</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="./" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-slate-200 tap-scale inline-flex items-center gap-1.5">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5 text-yellow-brand"></i> User App
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Driver App Viewport -->
+    <main class="flex-1 w-full max-w-md mx-auto px-4 pt-5 text-left">
+        <div id="page-driver">
+            <!-- Partner Banner (shown when signed out) -->
+            <div id="driver-guest-banner" class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow mb-5 relative overflow-hidden">
+                <div class="absolute -right-10 -top-10 w-36 h-36 bg-yellow-brand/15 rounded-full pointer-events-none"></div>
+                <div class="relative z-10">
+                    <div class="inline-flex items-center gap-2 bg-yellow-brand/15 text-yellow-brand px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider mb-3">
+                        <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Partner Network
+                    </div>
+                    <h2 class="text-2xl font-extrabold leading-tight">Drive With Darjeeling Taxi</h2>
+                    <p class="text-xs text-slate-400 mt-2 leading-relaxed">Sign in to manage assigned trips, claim or offer vara, track earnings, and keep your verified profile up to date.</p>
+                    <div class="grid grid-cols-3 gap-2.5 mt-5">
+                        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                            <i data-lucide="wallet" class="w-4 h-4 text-yellow-brand mx-auto mb-1"></i>
+                            <p class="text-[9px] font-black uppercase tracking-wide text-slate-200">Earnings</p>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                            <i data-lucide="repeat" class="w-4 h-4 text-yellow-brand mx-auto mb-1"></i>
+                            <p class="text-[9px] font-black uppercase tracking-wide text-slate-200">Vara Board</p>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 rounded-2xl p-3 text-center">
+                            <i data-lucide="shield-check" class="w-4 h-4 text-yellow-brand mx-auto mb-1"></i>
+                            <p class="text-[9px] font-black uppercase tracking-wide text-slate-200">Verified</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Driver Login Gate -->
+            <div id="driver-auth-gate" class="bg-white rounded-[3rem] p-8 card-shadow border border-gray-100 mb-6 text-center">
+                <div class="w-16 h-16 bg-yellow-brand/20 text-yellow-700 rounded-3xl flex items-center justify-center mx-auto mb-4">
+                    <i data-lucide="lock" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-xl font-black text-slate-900">Driver Sign In Required</h3>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed max-w-xs mx-auto">Sign in with your Google account to access your Driver Dashboard, Trips, and Vara Board.</p>
+                <button type="button" onclick="signInWithGoogle()" class="mt-6 w-full bg-slate-900 text-white py-4 rounded-[1.75rem] font-black text-sm uppercase tracking-wider flex items-center justify-center gap-3 shadow-xl tap-scale">
+                    <i data-lucide="log-in" class="w-5 h-5 text-yellow-brand"></i>
+                    Sign in with Google
+                </button>
+                <div class="auth-fallback-box hidden mt-4 p-3 rounded-2xl bg-amber-50 border border-amber-200">
+                    <p class="text-[11px] text-amber-900 font-semibold mb-1.5">Popup blocked in embedded preview?</p>
+                    <a href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-black text-blue-700 underline">Open in Browser to Sign In</a>
+                </div>
+                <a href="./admin" class="inline-block mt-5 text-[11px] font-bold text-slate-400 hover:text-slate-700 underline">Owner? Open Admin Console</a>
+            </div>
+
+            <!-- Authenticated Driver Body -->
+            <div id="driver-portal-body" class="hidden space-y-5 pb-6">
+                <div id="driver-account-bar" class="bg-white rounded-[2rem] p-4 card-shadow border border-gray-100"></div>
+
+                <!-- 5 Driver Dashboard Icon Tabs -->
+                <div id="driver-dashboard-tabs" class="hidden bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 grid grid-cols-5 gap-1">
+                    <button type="button" id="drv-tab-overview" onclick="switchDriverTab('overview')" class="py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition bg-slate-900 text-yellow-brand shadow-md">
+                        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                        <span>Overview</span>
+                    </button>
+                    <button type="button" id="drv-tab-trips" onclick="switchDriverTab('trips')" class="py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition text-slate-500">
+                        <i data-lucide="route" class="w-4 h-4"></i>
+                        <span>Trips</span>
+                    </button>
+                    <button type="button" id="drv-tab-vara" onclick="switchDriverTab('vara')" class="relative py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition text-slate-500">
+                        <i data-lucide="repeat" class="w-4 h-4"></i>
+                        <span>Vara</span>
+                        <span id="drv-vara-badge" class="hidden absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-green-500 text-white text-[8px] font-black flex items-center justify-center">0</span>
+                    </button>
+                    <button type="button" id="drv-tab-reviews" onclick="switchDriverTab('reviews')" class="py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition text-slate-500">
+                        <i data-lucide="star" class="w-4 h-4"></i>
+                        <span>Reviews</span>
+                    </button>
+                    <button type="button" id="drv-tab-profile" onclick="switchDriverTab('profile')" class="py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition text-slate-500">
+                        <i data-lucide="user-cog" class="w-4 h-4"></i>
+                        <span>Profile</span>
+                    </button>
+                </div>
+
+                <!-- Tab 1: Overview -->
+                <div id="driver-panel-overview" class="space-y-4">
+                    <div id="driver-status-card" class="hidden bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 text-left"></div>
+                    <div id="driver-quick-vara-banner" class="hidden bg-slate-900 text-white rounded-[2rem] p-5 card-shadow flex items-center justify-between gap-3 cursor-pointer tap-scale" onclick="switchDriverTab('vara')">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 shrink-0 rounded-2xl bg-yellow-brand text-black flex items-center justify-center">
+                                <i data-lucide="repeat" class="w-5 h-5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-sm font-black truncate">Open Vara Board</p>
+                                <p id="driver-quick-vara-sub" class="text-[11px] text-slate-400 truncate">Claim unassigned vara or offer extra vara</p>
+                            </div>
+                        </div>
+                        <i data-lucide="arrow-right" class="w-5 h-5 text-yellow-brand shrink-0"></i>
+                    </div>
+                </div>
+
+                <!-- Tab 2: My Trips -->
+                <div id="driver-panel-trips" class="hidden space-y-4">
+                    <div id="driver-trips-section" class="space-y-4">
+                        <div class="flex items-center justify-between px-2">
+                            <h3 class="font-black text-lg text-slate-900">Your Trips</h3>
+                            <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Live</span>
+                        </div>
+                        <div class="flex gap-2 px-1">
+                            <button type="button" data-filter="all" onclick="setMyTripFilter('all')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
+                            <button type="button" data-filter="active" onclick="setMyTripFilter('active')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Active</button>
+                            <button type="button" data-filter="completed" onclick="setMyTripFilter('completed')" class="drv-my-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Completed</button>
+                        </div>
+                        <div id="driver-trips-list" class="space-y-4"></div>
+                    </div>
+                </div>
+
+                <!-- Tab 3: Vara Board -->
+                <div id="driver-panel-vara" class="hidden space-y-5">
+                    <div class="flex items-center justify-between px-2">
+                        <div>
+                            <h3 class="font-black text-lg text-slate-900">Vara Board</h3>
+                            <p class="text-[11px] text-slate-500">Claim open trips or share extra vara with fellow verified drivers</p>
+                        </div>
+                        <button type="button" onclick="refreshDriverVara()" aria-label="Refresh Vara" class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center tap-scale">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <div id="driver-vara-available" class="space-y-3"></div>
+
+                    <div class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100">
+                        <div class="flex items-center gap-2.5 mb-4">
+                            <div class="w-9 h-9 rounded-xl bg-yellow-brand text-black flex items-center justify-center">
+                                <i data-lucide="plus-circle" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h4 class="text-base font-black text-slate-900">Offer Extra Vara</h4>
+                                <p class="text-[10px] font-semibold text-slate-400">Pass an extra ride to another verified driver</p>
+                            </div>
+                        </div>
+                        <form id="driver-vara-form" onsubmit="submitDriverVara(event)" class="space-y-3">
+                            <input type="text" id="vara-pickup" minlength="2" maxlength="120" placeholder="Pickup Location *" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <input type="text" id="vara-drop" minlength="2" maxlength="120" placeholder="Drop Location *" class="form-input w-full px-4 py-3.5 rounded-2xl text-sm font-semibold outline-none">
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="date" id="vara-date" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                                <input type="time" id="vara-time" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <select id="vara-vehicle" class="form-input w-full px-3 py-3.5 rounded-2xl text-xs font-bold outline-none text-slate-700">
+                                    <option value="Any Cab">Any Cab</option>
+                                    <option value="Hatchback">Hatchback</option>
+                                    <option value="Sedan">Sedan</option>
+                                    <option value="SUV / Innova">SUV / Innova</option>
+                                    <option value="Luxury Crysta">Luxury Crysta</option>
+                                    <option value="Sumo / Bolero">Sumo / Bolero</option>
+                                </select>
+                                <input type="number" id="vara-fare" min="0" max="500000" step="1" placeholder="Fare / Payout (₹)" class="form-input w-full px-4 py-3.5 rounded-2xl text-xs font-bold outline-none">
+                            </div>
+                            <textarea id="vara-notes" rows="2" maxlength="300" placeholder="Notes (passenger count, luggage, pickup landmark...)" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
+                            <button type="submit" class="w-full bg-slate-900 text-yellow-brand py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale flex items-center justify-center gap-2">
+                                <i data-lucide="send" class="w-4 h-4"></i> Post Extra Vara
+                            </button>
+                        </form>
+                    </div>
+
+                    <div id="driver-vara-mine" class="space-y-3"></div>
+                </div>
+
+                <!-- Tab 4: Reviews -->
+                <div id="driver-panel-reviews" class="hidden space-y-4">
+                    <div id="driver-reviews-section" class="space-y-4">
+                        <div class="flex items-center justify-between px-2">
+                            <h3 class="font-black text-lg text-slate-900">Your Reviews</h3>
+                            <span id="driver-reviews-rating-pill" class="text-[10px] font-black uppercase tracking-wider text-yellow-700 bg-yellow-100 px-2.5 py-1 rounded-full">New</span>
+                        </div>
+                        <div id="driver-reviews-list" class="space-y-3"></div>
+                    </div>
+                </div>
+
+                <!-- Tab 5: Profile / Registration Form -->
+                <div id="driver-panel-profile" class="space-y-4">
+                    <div id="driver-form-card" class="bg-white rounded-[3rem] p-7 card-shadow border border-gray-100 text-left">
+                        <div class="flex items-center justify-between mb-6">
+                            <h3 id="driver-form-heading" class="font-bold text-xl text-slate-900 tracking-tight">Complete Driver Registration</h3>
+                            <span class="text-[10px] font-black uppercase tracking-wider text-slate-400">Free</span>
+                        </div>
+
+                        <form id="driver-reg-form" onsubmit="submitDriverPortalForm(event)" class="space-y-4">
+                            <!-- Driver DP Upload -->
+                            <div class="flex items-center gap-4 bg-slate-50 border border-slate-100 rounded-[1.5rem] p-3.5">
+                                <div id="drv-photo-preview" class="w-16 h-16 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-lg font-black overflow-hidden border border-slate-200">DP</div>
+                                <div class="min-w-0 flex-1 space-y-1.5">
+                                    <p class="text-xs font-black text-slate-900">Driver Display Photo (DP)</p>
+                                    <p class="text-[10px] text-slate-500 leading-snug">Shown on your public profile &amp; driver cards.</p>
+                                    <div class="flex flex-wrap gap-2 pt-0.5">
+                                        <label for="drv-photo-file" class="px-3 py-1.5 rounded-xl bg-slate-900 text-yellow-brand text-[10px] font-black uppercase tracking-wider cursor-pointer tap-scale inline-flex items-center gap-1">
+                                            <i data-lucide="camera" class="w-3.5 h-3.5"></i> Upload Photo
+                                        </label>
+                                        <button type="button" onclick="clearDriverPhoto('drv')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-[10px] font-bold tap-scale">Remove</button>
+                                    </div>
+                                    <input type="file" id="drv-photo-file" accept="image/*" class="hidden" onchange="handleDriverPhotoFile(event, 'drv')">
+                                    <input type="hidden" id="drv-photo-url">
+                                </div>
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="user-plus" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-name" maxlength="80" placeholder="Full Name *" autocomplete="name" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="at-sign" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-username" maxlength="30" placeholder="Username (e.g. tenzing_darjeeling)" oninput="this.value = this.value.toLowerCase().replace(/[^a-z0-9_]/g, '')" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="tel" id="drv-phone" placeholder="Mobile / WhatsApp *" autocomplete="tel" inputmode="numeric" maxlength="15" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="car-front" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
+                                <select id="drv-vehicle-type" class="form-input w-full pl-14 pr-10 py-4 rounded-[1.5rem] outline-none font-semibold text-sm appearance-none text-slate-700">
+                                    <option value="">Select Vehicle Type *</option>
+                                    <option value="Hatchback (WagonR / Alto / Celerio)">Hatchback (WagonR / Alto / Celerio)</option>
+                                    <option value="Sedan (Dzire / Etios / Amaze)">Sedan (Dzire / Etios / Amaze)</option>
+                                    <option value="SUV (Innova / Xylo / Bolero)">SUV (Innova / Xylo / Bolero)</option>
+                                    <option value="Luxury SUV (Innova Crysta / Hycross)">Luxury SUV (Innova Crysta / Hycross)</option>
+                                    <option value="Sumo / Bolero Gold (Hill Special)">Sumo / Bolero Gold (Hill Special)</option>
+                                    <option value="Bike / Scooter">Bike / Scooter</option>
+                                </select>
+                                <i data-lucide="chevron-down" class="absolute right-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"></i>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div class="relative group">
+                                    <i data-lucide="hash" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                    <input type="text" id="drv-plate" maxlength="20" placeholder="Reg No. *" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-10 pr-3 py-4 rounded-[1.5rem] outline-none font-semibold text-xs uppercase">
+                                </div>
+                                <div class="relative group">
+                                    <i data-lucide="briefcase" class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-yellow-600 pointer-events-none"></i>
+                                    <select id="drv-exp" class="form-input w-full pl-10 pr-6 py-4 rounded-[1.5rem] outline-none font-semibold text-xs appearance-none text-slate-700">
+                                        <option value="">Exp. *</option>
+                                        <option value="Less than 2 Years">&lt; 2 Years</option>
+                                        <option value="2–5 Years">2–5 Years</option>
+                                        <option value="5–10 Years">5–10 Years</option>
+                                        <option value="10+ Years">10+ Years</option>
+                                    </select>
+                                    <i data-lucide="chevron-down" class="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"></i>
+                                </div>
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="award" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-model" maxlength="80" placeholder="Vehicle Model & Year (e.g. Crysta 2022)" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="id-card" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-license" maxlength="30" placeholder="Driving License Number (Optional)" oninput="this.value = this.value.toUpperCase()" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm uppercase">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500"></i>
+                                <input type="text" id="drv-base" maxlength="100" placeholder="Base Location / Taxi Stand *" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div class="relative group">
+                                <i data-lucide="globe" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i>
+                                <input type="text" id="drv-languages" maxlength="120" placeholder="Languages (e.g. English, Hindi, Nepali)" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-sm">
+                            </div>
+
+                            <div>
+                                <textarea id="drv-bio" rows="2" maxlength="300" placeholder="Short bio for guests (routes you specialize in, local tips...)" class="form-input w-full px-5 py-3.5 rounded-[1.5rem] outline-none font-semibold text-sm resize-none"></textarea>
+                            </div>
+
+                            <div class="pt-1">
+                                <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2.5 px-1">Preferred Trips</p>
+                                <div class="flex flex-wrap gap-2" id="drv-services">
+                                    <button type="button" onclick="toggleDriverService(this)" data-service="Sightseeing" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Sightseeing
+                                    </button>
+                                    <button type="button" onclick="toggleDriverService(this)" data-service="Airport / NJP Transfers" class="service-chip active px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Airport / NJP
+                                    </button>
+                                    <button type="button" onclick="toggleDriverService(this)" data-service="Hyperlocal" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Hyperlocal
+                                    </button>
+                                    <button type="button" onclick="toggleDriverService(this)" data-service="Outstation" class="service-chip px-3.5 py-2 rounded-full text-xs font-bold tap-scale flex items-center gap-1.5">
+                                        <i data-lucide="check" class="w-3.5 h-3.5"></i> Outstation
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex items-start gap-3">
+                                <i data-lucide="file-text" class="w-5 h-5 text-slate-500 shrink-0 mt-0.5"></i>
+                                <p class="text-[11px] text-slate-600 leading-relaxed">
+                                    <strong class="text-slate-800">Keep ready for verification:</strong> after submitting, share clear photos of your <strong>Driving License (DL)</strong>, <strong>Vehicle RC</strong>, and <strong>1 front photo of your cab</strong> via WhatsApp.
+                                </p>
+                            </div>
+
+                            <label class="flex items-start gap-3 px-1 cursor-pointer select-none">
+                                <input type="checkbox" id="drv-terms" class="mt-0.5 w-4 h-4 accent-yellow-400 rounded shrink-0">
+                                <span class="text-[11px] text-slate-500 leading-relaxed">I confirm that I hold a valid commercial driving license and active vehicle documents.</span>
+                            </label>
+
+                            <button type="submit" class="w-full bg-yellow-brand text-black py-5 rounded-[2rem] font-black text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl tap-scale mt-2">
+                                <i data-lucide="shield-check" class="w-5 h-5"></i>
+                                <span id="driver-form-submit-label">Submit Registration</span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Direct Dispatch Support for Drivers (WhatsApp Only) -->
+            <div class="pb-12">
+                <a href="https://wa.me/918918843345" target="_blank" rel="noopener noreferrer" class="bg-white p-5 rounded-[2rem] card-shadow border border-gray-50 flex items-center gap-4 tap-scale block text-left">
+                    <div class="w-12 h-12 shrink-0 bg-green-500 rounded-2xl flex items-center justify-center text-white shadow-md">
+                        <i data-lucide="message-circle" class="w-6 h-6 fill-current"></i>
+                    </div>
+                    <div class="text-left">
+                        <h4 class="font-bold text-sm text-slate-800">Need Help Registering?</h4>
+                        <p class="text-xs font-black text-slate-500">WhatsApp Dispatch: +91 89188 43345</p>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </main>
+
+    <!-- Driver App Bottom Navigation Bar -->
+    <nav id="bottom-tab-bar-driver" class="hidden fixed bottom-0 left-0 right-0 bg-slate-950/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-3 safe-bottom flex justify-between items-center z-50 text-center">
+        <button onclick="openDriverDashboardTab('overview')" id="drv-nav-overview" class="flex-1 flex flex-col items-center text-yellow-brand tap-scale"><i data-lucide="layout-dashboard" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Dashboard</span></button>
+        <button onclick="openDriverDashboardTab('trips')" id="drv-nav-trips" class="flex-1 flex flex-col items-center text-slate-400 tap-scale"><i data-lucide="route" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Trips</span></button>
+        <button onclick="openDriverDashboardTab('vara')" id="drv-nav-vara" class="relative flex-1 flex flex-col items-center text-slate-400 tap-scale">
+            <i data-lucide="repeat" class="w-5 h-5"></i>
+            <span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Vara</span>
+            <span id="bottom-vara-badge" class="hidden absolute -top-1 right-3 min-w-[15px] h-[15px] px-1 rounded-full bg-green-500 text-white text-[8px] font-black flex items-center justify-center">0</span>
+        </button>
+        <button onclick="openDriverDashboardTab('reviews')" id="drv-nav-reviews" class="flex-1 flex flex-col items-center text-slate-400 tap-scale"><i data-lucide="star" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Reviews</span></button>
+        <button onclick="openDriverDashboardTab('profile')" id="drv-nav-profile" class="flex-1 flex flex-col items-center text-slate-400 tap-scale"><i data-lucide="user-cog" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Profile</span></button>
+    </nav>
+
+    <script>
+        let toastTimer;
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = message;
+            document.getElementById('toast-icon').className = type === 'error'
+                ? 'w-9 h-9 rounded-full bg-red-500 flex items-center justify-center text-white shrink-0'
+                : 'w-9 h-9 rounded-full bg-yellow-brand flex items-center justify-center text-black shrink-0';
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        function toggleDriverService(btn) {
+            btn.classList.toggle('active');
+            const icon = btn.querySelector('svg');
+            if (icon) icon.style.opacity = btn.classList.contains('active') ? '1' : '0.25';
+        }
+
+        function switchPage(pageId) {
+            if (pageId === 'admin') window.location.href = './admin';
+            else if (pageId === 'drivers') window.location.href = './drivers';
+            else if (pageId === 'home') window.location.href = './';
+        }
+
+        function openDriverProfile(driverId) {
+            window.open(`./drivers?u=${encodeURIComponent(driverId)}`, '_blank', 'noopener,noreferrer');
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('#drv-services .service-chip:not(.active) svg').forEach((svg) => { svg.style.opacity = '0.25'; });
+            lucide.createIcons();
+        });
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch((err) => console.error('SW failed', err));
+            });
+        }
+    </script>
+    <script type="module" src="./portal.js"></script>
+</body>
+</html>

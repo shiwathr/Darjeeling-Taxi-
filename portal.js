@@ -830,9 +830,52 @@ function setMyTripFilter(filter) {
     renderDriverPortal();
 }
 
+function updateBottomNavMode() {
+    const guestBar = document.getElementById('bottom-tab-bar-guest');
+    const driverBar = document.getElementById('bottom-tab-bar-driver');
+    const isDriverLoggedIn = Boolean(state.user);
+    if (guestBar) guestBar.classList.toggle('hidden', isDriverLoggedIn && Boolean(driverBar));
+    if (driverBar) {
+        driverBar.classList.toggle('hidden', !isDriverLoggedIn);
+        if (isDriverLoggedIn) {
+            const activePage = document.getElementById('page-home')
+                ? (document.querySelector('.page-active')?.id?.replace('page-', '') || 'home')
+                : 'driver';
+            syncDriverBottomBarActive(activePage);
+        }
+    }
+    refreshIcons();
+}
+
+function syncDriverBottomBarActive(pageId) {
+    const tabs = ['overview', 'trips', 'vara', 'reviews', 'profile'];
+    const activeTab = (pageId === 'driver' || !document.getElementById('page-home')) ? (state.driverTab || 'overview') : null;
+    tabs.forEach((t) => {
+        const el = document.getElementById(`drv-nav-${t}`);
+        if (!el) return;
+        const isActive = activeTab === t;
+        el.classList.toggle('text-yellow-brand', isActive);
+        el.classList.toggle('text-slate-400', !isActive);
+    });
+}
+
+function openDriverDashboardTab(tab) {
+    state.driverTab = tab || 'overview';
+    if (document.getElementById('page-home') && typeof window.switchPage === 'function') {
+        window.switchPage('driver');
+    } else {
+        syncDriverBottomBarActive('driver');
+    }
+    renderDriverPortal();
+    if (state.driverTab === 'vara' && state.driverProfile?.verificationStatus === 'verified') {
+        refreshDriverVara();
+    }
+}
+
 function switchDriverTab(tab) {
     state.driverTab = tab;
     renderDriverPortal();
+    syncDriverBottomBarActive('driver');
     if (tab === 'vara' && state.driverProfile?.verificationStatus === 'verified') {
         refreshDriverVara();
     }
@@ -870,11 +913,16 @@ async function refreshDriverVara() {
 
 function renderDriverPortalVaraBadges() {
     const badge = document.getElementById('drv-vara-badge');
+    const bottomBadge = document.getElementById('bottom-vara-badge');
     const quickSub = document.getElementById('driver-quick-vara-sub');
     const openCount = (state.varaAvailable || []).filter((v) => !v.isMine).length;
     if (badge) {
         badge.textContent = String(openCount);
         badge.classList.toggle('hidden', openCount === 0);
+    }
+    if (bottomBadge) {
+        bottomBadge.textContent = String(openCount);
+        bottomBadge.classList.toggle('hidden', openCount === 0);
     }
     if (quickSub) {
         quickSub.textContent = openCount > 0
@@ -1038,8 +1086,10 @@ function renderDriverPortal() {
     const formSubmitLabel = document.getElementById('driver-form-submit-label');
     if (!authGate || !portalBody) return;
 
+    const guestBanner = document.getElementById('driver-guest-banner');
     const user = state.user;
     if (!user) {
+        guestBanner?.classList.remove('hidden');
         authGate.classList.remove('hidden');
         portalBody.classList.add('hidden');
         if (window.self !== window.top) showPopupFallback();
@@ -1047,6 +1097,7 @@ function renderDriverPortal() {
         return;
     }
 
+    guestBanner?.classList.add('hidden');
     authGate.classList.add('hidden');
     portalBody.classList.remove('hidden');
 
@@ -1758,6 +1809,7 @@ function attachListenersForUser(user) {
     state.allActivities = [];
 
     if (!user || !state.db) {
+        updateBottomNavMode();
         renderSidebarAuthState();
         renderDriverPortal();
         renderAdminConsole();
@@ -1799,6 +1851,7 @@ function attachListenersForUser(user) {
         state.unsubs.push(onSnapshot(doc(db, 'settings', 'dispatch'), () => refreshAdminOverview(), (err) => console.error(err)));
     }
 
+    updateBottomNavMode();
     renderSidebarAuthState();
     renderDriverPortal();
     renderAdminConsole();
@@ -2149,6 +2202,8 @@ window.signOutUser = signOutUser;
 window.submitDriverPortalForm = submitDriverPortalForm;
 window.toggleDriverEditForm = toggleDriverEditForm;
 window.switchDriverTab = switchDriverTab;
+window.openDriverDashboardTab = openDriverDashboardTab;
+window.syncDriverBottomBarActive = syncDriverBottomBarActive;
 window.refreshDriverVara = refreshDriverVara;
 window.submitDriverVara = submitDriverVara;
 window.handleDriverPhotoFile = handleDriverPhotoFile;

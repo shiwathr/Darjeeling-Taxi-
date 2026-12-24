@@ -1419,18 +1419,21 @@ const PUBLIC_FILES = new Map([
     ['/', 'index.html'],
     ['/index.html', 'index.html'],
     ['/admin', 'index.html'],
+    ['/driver', 'driver.html'],
+    ['/driver.html', 'driver.html'],
     ['/drivers', 'drivers.html'],
     ['/drivers.html', 'drivers.html'],
     ['/portal.js', 'portal.js'],
     ['/map.js', 'map.js'],
     ['/manifest.json', 'manifest.json'],
+    ['/driver-manifest.json', 'driver-manifest.json'],
     ['/sw.js', 'sw.js'],
     ['/firebase-applet-config.json', 'firebase-applet-config.json']
 ]);
 
 app.get(Array.from(PUBLIC_FILES.keys()), (req, res) => {
     const file = PUBLIC_FILES.get(req.path);
-    if (file === 'sw.js' || file === 'index.html' || file === 'drivers.html' || file === 'portal.js' || file === 'map.js') {
+    if (file === 'sw.js' || file === 'index.html' || file === 'driver.html' || file === 'drivers.html' || file === 'portal.js' || file === 'map.js') {
         res.setHeader('Cache-Control', 'no-cache');
     }
     res.sendFile(path.join(__dirname, file));

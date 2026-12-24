@@ -240,10 +240,10 @@
             <a href="./drivers" class="w-full flex items-center gap-4 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
                 <i data-lucide="users" class="w-4 h-4 group-hover:text-yellow-600"></i> Our Drivers
             </a>
-            <button onclick="switchPage('driver'); toggleMenu();" class="w-full flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
+            <a href="./driver" onclick="toggleMenu();" class="w-full flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-yellow-50 font-bold text-slate-700 transition-colors group text-sm text-left">
                 <span class="flex items-center gap-4"><i data-lucide="user-plus" class="w-4 h-4 group-hover:text-yellow-600"></i> Driver Portal</span>
                 <span class="px-2 py-0.5 rounded-full bg-yellow-brand text-black text-[9px] font-black uppercase tracking-wide">Login</span>
-            </button>
+            </a>
             <button id="sidebar-admin-btn" onclick="switchPage('admin'); toggleMenu();" class="hidden w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 hover:bg-amber-100 font-bold text-slate-900 transition-colors group text-sm text-left">
                 <span class="flex items-center gap-4"><i data-lucide="shield-check" class="w-4 h-4 text-amber-600"></i> Super Admin</span>
                 <span class="px-2 py-0.5 rounded-full bg-slate-900 text-yellow-brand text-[9px] font-black uppercase tracking-wide">Admin</span>
@@ -479,7 +479,7 @@
 
             <!-- DRIVER CORNER PROMO -->
             <section class="mt-2 pb-16 text-left">
-                <div onclick="switchPage('driver')" class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow tap-scale cursor-pointer relative overflow-hidden">
+                <a href="./driver" class="block bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow tap-scale cursor-pointer relative overflow-hidden">
                     <div class="absolute -right-8 -top-8 w-32 h-32 bg-yellow-brand/15 rounded-full pointer-events-none"></div>
                     <div class="relative z-10 flex items-center justify-between gap-4">
                         <div class="flex-1 text-left">
@@ -493,7 +493,7 @@
                             <i data-lucide="arrow-right" class="w-6 h-6"></i>
                         </div>
                     </div>
-                </div>
+                </a>
             </section>
         </div>
 
@@ -1297,9 +1297,9 @@
                     <a href="https://maps.app.goo.gl/VGrfDdzLziDBUyLP9" target="_blank" rel="noopener noreferrer" class="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center hover:bg-blue-600 transition">
                         <i data-lucide="map-pin" class="w-5 h-5 text-white"></i>
                     </a>
-                    <button onclick="switchPage('driver')" class="px-4 h-10 bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5">
+                    <a href="./driver" class="px-4 h-10 bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5">
                         <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Driver Portal
-                    </button>
+                    </a>
                     <button onclick="switchPage('admin')" class="px-4 h-10 bg-white/5 hover:bg-white/15 text-slate-300 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5">
                         <i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Admin
                     </button>
@@ -1310,8 +1310,8 @@
         </div>
     </footer>
 
-    <!-- Tab Bar -->
-    <div class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-2xl border-t border-gray-100 px-2 pt-4 safe-bottom flex justify-between items-center lg:hidden z-50 text-center">
+    <!-- Tab Bar (User App) -->
+    <div id="bottom-tab-bar-guest" class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-2xl border-t border-gray-100 px-2 pt-4 safe-bottom flex justify-between items-center lg:hidden z-50 text-center">
         <button onclick="switchPage('home')" id="nav-home" class="flex-1 flex flex-col items-center text-yellow-brand tap-scale"><i data-lucide="home" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Home</span></button>
         <button onclick="switchPage('tours')" id="nav-tours" class="flex-1 flex flex-col items-center text-slate-300 tap-scale"><i data-lucide="map" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Tours</span></button>
         <button onclick="switchPage('pickup')" id="nav-pickup" class="flex-1 flex flex-col items-center text-slate-300 tap-scale"><i data-lucide="plane-takeoff" class="w-5 h-5"></i><span class="text-[8px] mt-1 font-black uppercase tracking-tighter">Pickup</span></button>
@@ -1462,6 +1462,10 @@
         }
 
         function switchPage(pageId) {
+            if (pageId === 'driver') {
+                window.location.href = './driver';
+                return;
+            }
             const pages = ['home', 'tours', 'pickup', 'hyperlocal', 'help', 'about', 'driver', 'drivers', 'driver-profile', 'admin'];
             pages.forEach(p => {
                 const pageEl = document.getElementById(`page-${p}`);
@@ -1481,6 +1485,9 @@
             }
             if (typeof window.refreshMapsOnPageChange === 'function') {
                 window.refreshMapsOnPageChange(pageId);
+            }
+            if (typeof window.syncDriverBottomBarActive === 'function') {
+                window.syncDriverBottomBarActive(pageId);
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -1657,7 +1664,7 @@
             if (window.location.pathname === '/admin' || window.location.hash === '#admin') {
                 switchPage('admin');
             } else if (openPage === 'driver' || window.location.hash === '#driver') {
-                switchPage('driver');
+                window.location.replace('./driver');
             } else if (window.location.pathname === '/drivers' || window.location.hash === '#drivers') {
                 switchPage('drivers');
             } else if (window.location.hash === '#hyperlocal') {

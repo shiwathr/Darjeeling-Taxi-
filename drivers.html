@@ -71,7 +71,7 @@
                 <button type="button" onclick="loadDrivers()" aria-label="Refresh list" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center tap-scale transition">
                     <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                 </button>
-                <a href="./#driver" onclick="sessionStorage.setItem('openPage','driver')" class="hidden sm:inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-slate-900 text-yellow-brand text-[11px] font-black uppercase tracking-wider tap-scale">
+                <a href="./driver" class="hidden sm:inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-slate-900 text-yellow-brand text-[11px] font-black uppercase tracking-wider tap-scale">
                     <i data-lucide="user-plus" class="w-4 h-4"></i> Join Fleet
                 </a>
             </div>
@@ -147,7 +147,7 @@
             <p class="text-[10px] font-black uppercase tracking-[0.25em] text-slate-500">Safe. Reliable. Everywhere.</p>
             <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
                 <a href="./" class="px-4 py-2 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 text-[10px] font-black uppercase tracking-wider transition">Home &amp; Booking</a>
-                <a href="./#driver" class="px-4 py-2 rounded-full bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand text-[10px] font-black uppercase tracking-wider transition">Driver Portal</a>
+                <a href="./driver" class="px-4 py-2 rounded-full bg-white/5 hover:bg-yellow-brand hover:text-black text-yellow-brand text-[10px] font-black uppercase tracking-wider transition">Driver Portal</a>
                 <a href="https://wa.me/918918843345" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-full bg-white/5 hover:bg-green-600 hover:text-white text-slate-300 text-[10px] font-black uppercase tracking-wider transition inline-flex items-center gap-1.5">WhatsApp +91 89188 43345</a>
             </div>
         </div>
@@ -303,7 +303,7 @@
                         <p class="text-base font-black text-slate-800">${allDrivers.length === 0 ? 'No verified drivers yet' : 'No matching drivers'}</p>
                         <p class="text-xs text-slate-500 mt-1">${allDrivers.length === 0 ? 'Check back soon or register as a driver partner.' : 'Try clearing your search or switching the trip filter.'}</p>
                         ${allDrivers.length === 0
-                            ? `<a href="./#driver" class="inline-flex items-center gap-2 mt-4 px-5 py-3 rounded-2xl bg-yellow-brand text-black text-xs font-black uppercase tracking-wider tap-scale">Join as a Driver</a>`
+                            ? `<a href="./driver" class="inline-flex items-center gap-2 mt-4 px-5 py-3 rounded-2xl bg-yellow-brand text-black text-xs font-black uppercase tracking-wider tap-scale">Join as a Driver</a>`
                             : `<button type="button" onclick="document.getElementById('search-input').value=''; setServiceFilter('all');" class="mt-4 px-5 py-3 rounded-2xl bg-slate-900 text-yellow-brand text-xs font-black uppercase tracking-wider tap-scale">Show All Drivers</button>`}
                     </div>
                 `;
