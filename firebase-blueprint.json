@@ -80,6 +80,17 @@
           "description": "Languages spoken by the driver",
           "maxLength": 120
         },
+        "username": {
+          "type": "string",
+          "description": "Public lowercase handle (3-30 chars: a-z, 0-9, _)",
+          "maxLength": 30,
+          "pattern": "^[a-z0-9_]{3,30}$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Driver display picture (https URL or compressed base64 data URI)",
+          "maxLength": 80000
+        },
         "createdAt": {
           "type": "string",
           "description": "Server timestamp when driver registered"
@@ -410,6 +421,102 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "Vara": {
+      "title": "Driver Vara Offer",
+      "description": "Extra trip (vara) offered by a verified driver for other verified drivers to claim",
+      "type": "object",
+      "properties": {
+        "pickup": {
+          "type": "string",
+          "description": "Pickup location",
+          "maxLength": 120
+        },
+        "drop": {
+          "type": "string",
+          "description": "Drop location",
+          "maxLength": 120
+        },
+        "tripDate": {
+          "type": "string",
+          "description": "Trip date (YYYY-MM-DD)",
+          "maxLength": 10
+        },
+        "tripTime": {
+          "type": "string",
+          "description": "Trip time (HH:MM)",
+          "maxLength": 5
+        },
+        "vehicleType": {
+          "type": "string",
+          "description": "Vehicle category needed",
+          "maxLength": 60
+        },
+        "fare": {
+          "type": "number",
+          "description": "Trip fare / driver payout in INR"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional ride notes",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "open, claimed, or cancelled",
+          "maxLength": 20
+        },
+        "offeredByDriverId": {
+          "type": "string",
+          "description": "UID of verified driver offering the vara",
+          "maxLength": 128
+        },
+        "offeredByDriverName": {
+          "type": "string",
+          "description": "Name of offering driver",
+          "maxLength": 80
+        },
+        "claimedByDriverId": {
+          "type": "string",
+          "description": "UID of claiming driver or empty string",
+          "maxLength": 128
+        },
+        "claimedByDriverName": {
+          "type": "string",
+          "description": "Name of claiming driver or empty string",
+          "maxLength": 80
+        },
+        "tripId": {
+          "type": "string",
+          "description": "Created trip ID once claimed",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Server timestamp"
+        }
+      },
+      "required": [
+        "pickup",
+        "drop",
+        "tripDate",
+        "tripTime",
+        "vehicleType",
+        "fare",
+        "notes",
+        "status",
+        "offeredByDriverId",
+        "offeredByDriverName",
+        "claimedByDriverId",
+        "claimedByDriverName",
+        "tripId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -436,6 +543,10 @@
     "/settings/{settingId}": {
       "schema": "Setting",
       "description": "Server-owned dispatch settings readable only by Super Admin"
+    },
+    "/vara/{varaId}": {
+      "schema": "Vara",
+      "description": "Server-owned extra vara offers posted by verified drivers and claimed atomically"
     }
   }
 }

@@ -66,7 +66,11 @@ const state = {
     user: null,
     driverProfile: null,
     driverTrips: [],
-    driverSummary: { tripsCompleted: 0, reviewCount: 0, avgRating: 0, reviews: [] },
+    driverSummary: { tripsCompleted: 0, activeTrips: 0, totalEarnings: 0, reviewCount: 0, avgRating: 0, reviews: [] },
+    driverTab: 'overview',
+    varaAvailable: [],
+    varaMine: [],
+    varaVerified: false,
     myTripFilter: 'all',
     publicDrivers: [],
     selectedDriverId: null,
@@ -108,6 +112,101 @@ function normalizeIndianPhone(raw) {
     if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
     if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
     return digits;
+}
+
+function normalizeUsername(raw) {
+    return String(raw ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/^@+/, '')
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 30);
+}
+
+function initialsFor(name) {
+    return String(name || 'D').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase() || 'D';
+}
+
+function isSafePhotoSrc(url) {
+    if (!url || typeof url !== 'string') return false;
+    return /^https:\/\/.+/i.test(url) || /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
+function driverAvatarHtml(d, sizeCls = 'w-14 h-14 rounded-2xl', textCls = 'text-lg') {
+    const initials = initialsFor(d?.name);
+    if (isSafePhotoSrc(d?.photoUrl)) {
+        return `<img src="${escapeHtml(d.photoUrl)}" alt="${escapeHtml(d?.name || 'Driver')}" class="${sizeCls} shrink-0 object-cover border border-slate-200 bg-slate-900">`;
+    }
+    return `<div class="${sizeCls} shrink-0 bg-slate-900 text-yellow-brand flex items-center justify-center ${textCls} font-black">${escapeHtml(initials)}</div>`;
+}
+
+function renderPhotoPreview(prefix, photoUrl, fallbackName = 'DP') {
+    const preview = document.getElementById(`${prefix}-photo-preview`);
+    const hidden = document.getElementById(`${prefix}-photo-url`);
+    if (hidden) hidden.value = isSafePhotoSrc(photoUrl) ? photoUrl : '';
+    if (!preview) return;
+    if (isSafePhotoSrc(photoUrl)) {
+        preview.innerHTML = `<img src="${escapeHtml(photoUrl)}" alt="Driver DP" class="w-full h-full object-cover">`;
+    } else {
+        preview.textContent = fallbackName ? initialsFor(fallbackName) : 'DP';
+    }
+}
+
+function compressDriverImage(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Invalid image file'));
+            img.onload = () => {
+                const size = 240;
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                const minSide = Math.min(img.width, img.height);
+                const sx = (img.width - minSide) / 2;
+                const sy = (img.height - minSide) / 2;
+                ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+                let out = canvas.toDataURL('image/jpeg', 0.82);
+                if (out.length > 75000) out = canvas.toDataURL('image/jpeg', 0.65);
+                if (out.length > 78000) out = canvas.toDataURL('image/jpeg', 0.48);
+                resolve(out);
+            };
+            img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleDriverPhotoFile(event, prefix) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+        notify('Please choose an image file (JPG/PNG/WebP)', 'error');
+        return;
+    }
+    try {
+        const dataUrl = await compressDriverImage(file);
+        if (dataUrl.length > 80000) {
+            notify('Image is too large even after compression. Try a smaller photo.', 'error');
+            return;
+        }
+        renderPhotoPreview(prefix, dataUrl);
+        notify('Photo ready!');
+    } catch {
+        notify('Could not process this image', 'error');
+    }
+}
+
+function clearDriverPhoto(prefix) {
+    const fileInput = document.getElementById(`${prefix}-photo-file`);
+    if (fileInput) fileInput.value = '';
+    const nameInput = document.getElementById(`${prefix}-name`);
+    renderPhotoPreview(prefix, '', nameInput?.value || 'DP');
 }
 
 function isSuperAdmin(user) {
@@ -378,18 +477,18 @@ function renderHyperlocalDriversList() {
     }
 
     container.innerHTML = hlDrivers.map((d) => {
-        const initials = (d.name || 'D').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
         const ratingText = d.reviewCount > 0 ? `${d.avgRating.toFixed(1)} (${d.reviewCount})` : 'New';
         const target = whatsappTargetForDriver(d);
         const bookMsg = encodeURIComponent(`*HYPERLOCAL RIDE REQUEST*\nPreferred Driver: ${d.name} (${d.vehicleType})\n--------------------------\nHello, I need a quick local ride in Darjeeling town.`);
         return `
             <article class="bg-white rounded-[2rem] p-5 card-shadow border border-gray-100 space-y-3.5">
                 <div class="flex items-start gap-3.5">
-                    <div class="w-12 h-12 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-base font-black">${escapeHtml(initials)}</div>
+                    ${driverAvatarHtml(d, 'w-12 h-12 rounded-2xl', 'text-base')}
                     <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
                             <h4 class="text-base font-black text-slate-900 truncate">${escapeHtml(d.name)}</h4>
                             <i data-lucide="badge-check" class="w-4 h-4 text-green-600 shrink-0"></i>
+                            ${d.username ? `<span class="text-[11px] font-bold text-slate-400 truncate">@${escapeHtml(d.username)}</span>` : ''}
                         </div>
                         <p class="text-[11px] font-semibold text-slate-500 truncate mt-0.5">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] font-black">
@@ -449,17 +548,17 @@ function renderPublicDriversList() {
     }
 
     container.innerHTML = state.publicDrivers.map((d) => {
-        const initials = (d.name || 'D').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
         const ratingText = d.reviewCount > 0 ? `${d.avgRating.toFixed(1)} (${d.reviewCount})` : 'New';
         const services = (d.services || []).slice(0, 3).map((s) => `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[9px] font-bold">${escapeHtml(s)}</span>`).join('');
         return `
             <div data-open-driver="${escapeHtml(d.id)}" class="public-driver-card bg-white rounded-[2.5rem] p-5 card-shadow border border-gray-100 tap-scale cursor-pointer space-y-4">
                 <div class="flex items-start gap-4">
-                    <div class="w-14 h-14 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-lg font-black">${escapeHtml(initials)}</div>
+                    ${driverAvatarHtml(d, 'w-14 h-14 rounded-2xl', 'text-lg')}
                     <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
                             <h3 class="text-base font-black text-slate-900 truncate">${escapeHtml(d.name)}</h3>
                             <i data-lucide="badge-check" class="w-4 h-4 text-green-600 shrink-0"></i>
+                            ${d.username ? `<span class="text-[11px] font-bold text-slate-400 truncate">@${escapeHtml(d.username)}</span>` : ''}
                         </div>
                         <p class="text-xs font-semibold text-slate-500 truncate mt-0.5">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
                         <div class="flex items-center gap-3 mt-2 text-[11px] font-black text-slate-700">
@@ -514,7 +613,6 @@ function renderDriverProfileDetail(d, reviews) {
     const content = document.getElementById('driver-profile-content');
     if (!content) return;
 
-    const initials = (d.name || 'D').trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
     const admin = isSuperAdmin(state.user);
     const serviceChips = (d.services || []).map((s) => `<span class="px-3 py-1.5 rounded-full bg-yellow-50 text-yellow-800 border border-yellow-200 text-[10px] font-black">${escapeHtml(s)}</span>`).join('');
 
@@ -537,19 +635,23 @@ function renderDriverProfileDetail(d, reviews) {
             </div>
         `).join('');
 
+    const avatarHtml = isSafePhotoSrc(d.photoUrl)
+        ? `<img src="${escapeHtml(d.photoUrl)}" alt="${escapeHtml(d.name)}" class="w-16 h-16 shrink-0 rounded-[1.25rem] object-cover border-2 border-yellow-brand shadow-lg">`
+        : `<div class="w-16 h-16 shrink-0 rounded-[1.25rem] bg-yellow-brand text-black flex items-center justify-center text-xl font-black shadow-lg">${escapeHtml(initialsFor(d.name))}</div>`;
+
     content.innerHTML = `
         <!-- Hero Profile Card -->
         <div class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow relative overflow-hidden">
             <div class="absolute -right-8 -top-8 w-36 h-36 bg-yellow-brand/15 rounded-full pointer-events-none"></div>
             <div class="relative z-10">
                 <div class="flex items-center gap-4">
-                    <div class="w-16 h-16 shrink-0 rounded-[1.25rem] bg-yellow-brand text-black flex items-center justify-center text-xl font-black shadow-lg">${escapeHtml(initials)}</div>
+                    ${avatarHtml}
                     <div class="min-w-0">
                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-green-500/20 text-green-300 text-[9px] font-black uppercase tracking-wider">
                             <i data-lucide="badge-check" class="w-3 h-3"></i> Verified Partner
                         </span>
                         <h2 class="text-2xl font-black mt-1 truncate">${escapeHtml(d.name)}</h2>
-                        <p class="text-xs text-slate-400 truncate">${escapeHtml(d.base || 'Darjeeling')}</p>
+                        <p class="text-xs text-slate-400 truncate">${d.username ? `<span class="text-yellow-brand font-bold">@${escapeHtml(d.username)}</span> • ` : ''}${escapeHtml(d.base || 'Darjeeling')}</p>
                     </div>
                 </div>
 
@@ -677,6 +779,7 @@ function populateDriverForm(profile, user) {
     const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
     if (profile) {
         set('drv-name', profile.name || '');
+        set('drv-username', profile.username || '');
         set('drv-phone', profile.phone || '');
         set('drv-vehicle-type', profile.vehicleType || '');
         set('drv-plate', profile.plate || '');
@@ -686,6 +789,7 @@ function populateDriverForm(profile, user) {
         set('drv-base', profile.base || '');
         set('drv-languages', profile.languages || '');
         set('drv-bio', profile.bio || '');
+        renderPhotoPreview('drv', profile.photoUrl || '', profile.name || 'DP');
         const termsEl = document.getElementById('drv-terms');
         if (termsEl) termsEl.checked = true;
         const selected = new Set(Array.isArray(profile.services) ? profile.services : []);
@@ -698,6 +802,15 @@ function populateDriverForm(profile, user) {
     } else if (user) {
         const nameEl = document.getElementById('drv-name');
         if (nameEl && !nameEl.value) nameEl.value = user.displayName || '';
+        const usernameEl = document.getElementById('drv-username');
+        if (usernameEl && !usernameEl.value && user.displayName) {
+            const suggested = normalizeUsername(user.displayName);
+            if (suggested.length >= 3) usernameEl.value = suggested;
+        }
+        const photoHidden = document.getElementById('drv-photo-url');
+        if (photoHidden && !photoHidden.value) {
+            renderPhotoPreview('drv', user.photoURL || '', user.displayName || 'DP');
+        }
     }
 }
 
@@ -717,11 +830,204 @@ function setMyTripFilter(filter) {
     renderDriverPortal();
 }
 
+function switchDriverTab(tab) {
+    state.driverTab = tab;
+    renderDriverPortal();
+    if (tab === 'vara' && state.driverProfile?.verificationStatus === 'verified') {
+        refreshDriverVara();
+    }
+}
+
+async function copyDriverProfileLink(profile) {
+    const handle = profile?.username || profile?.id || state.user?.uid;
+    if (!handle) return;
+    const shareUrl = `${window.location.origin}/drivers?u=${encodeURIComponent(handle)}`;
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+            notify('Profile link copied!');
+        } else {
+            notify(shareUrl);
+        }
+    } catch {
+        notify(shareUrl);
+    }
+}
+
+async function refreshDriverVara() {
+    if (!state.auth?.currentUser) return;
+    try {
+        const data = await authApi('/api/driver/vara');
+        state.varaVerified = Boolean(data.verified);
+        state.varaAvailable = data.availableVara || [];
+        state.varaMine = data.myOfferedVara || [];
+        renderDriverVaraBoard();
+        renderDriverPortalVaraBadges();
+    } catch (err) {
+        console.warn('Vara board unavailable:', err);
+    }
+}
+
+function renderDriverPortalVaraBadges() {
+    const badge = document.getElementById('drv-vara-badge');
+    const quickSub = document.getElementById('driver-quick-vara-sub');
+    const openCount = (state.varaAvailable || []).filter((v) => !v.isMine).length;
+    if (badge) {
+        badge.textContent = String(openCount);
+        badge.classList.toggle('hidden', openCount === 0);
+    }
+    if (quickSub) {
+        quickSub.textContent = openCount > 0
+            ? `${openCount} open vara ready to claim • or offer extra vara`
+            : 'Claim unassigned vara or offer extra vara';
+    }
+}
+
+function renderDriverVaraBoard() {
+    const availEl = document.getElementById('driver-vara-available');
+    const mineEl = document.getElementById('driver-vara-mine');
+    if (!availEl || !mineEl) return;
+
+    if (state.driverProfile?.verificationStatus !== 'verified') {
+        availEl.innerHTML = `
+            <div class="bg-amber-50 border border-amber-200 rounded-[2rem] p-6 text-center space-y-2">
+                <i data-lucide="shield-alert" class="w-8 h-8 text-amber-600 mx-auto"></i>
+                <p class="text-sm font-black text-amber-900">Verification Required for Vara Board</p>
+                <p class="text-xs text-amber-800 leading-relaxed">Once the owner verifies your account, you can claim unassigned vara and offer extra vara to other verified drivers.</p>
+            </div>
+        `;
+        mineEl.innerHTML = '';
+        refreshIcons();
+        return;
+    }
+
+    const list = state.varaAvailable || [];
+    if (list.length === 0) {
+        availEl.innerHTML = `
+            <div class="bg-white rounded-[2rem] border border-gray-100 p-6 text-center card-shadow">
+                <i data-lucide="repeat" class="w-8 h-8 text-slate-300 mx-auto mb-2"></i>
+                <p class="text-sm font-bold text-slate-700">No open vara right now</p>
+                <p class="text-xs text-slate-400 mt-1">Unassigned dispatch trips and extra vara from partners appear here.</p>
+            </div>
+        `;
+    } else {
+        availEl.innerHTML = `
+            <div class="flex items-center justify-between px-1">
+                <h4 class="text-xs font-black uppercase tracking-wider text-slate-500">Available to Claim (${list.length})</h4>
+            </div>
+        ` + list.map((v) => `
+            <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${v.source === 'trip' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}">
+                            ${v.source === 'trip' ? 'Dispatch Vara' : `From ${escapeHtml(v.offeredByName)}`}
+                        </span>
+                        <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(v.pickup)} → ${escapeHtml(v.drop)}</h4>
+                        <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="text-base font-black text-slate-900">₹${escapeHtml(Number(v.fare || 0).toLocaleString('en-IN'))}</p>
+                        <p class="text-[10px] font-bold text-slate-400">${escapeHtml(v.vehicleType || 'Any Cab')}</p>
+                    </div>
+                </div>
+                ${v.notes ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-xl p-3">${escapeHtml(v.notes)}</p>` : ''}
+                ${v.isMine
+                    ? `<span class="inline-block px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-wider">Your Open Offer</span>`
+                    : `<button type="button" data-claim-src="${escapeHtml(v.source)}" data-claim-id="${escapeHtml(v.id)}" class="vara-claim-btn w-full py-3 rounded-xl bg-yellow-brand text-black text-xs font-black uppercase tracking-widest tap-scale shadow-md">Claim This Vara</button>`}
+            </div>
+        `).join('');
+
+        availEl.querySelectorAll('.vara-claim-btn').forEach((btn) => {
+            btn.addEventListener('click', () => claimVaraOffer(btn.dataset.claimSrc, btn.dataset.claimId));
+        });
+    }
+
+    const mine = state.varaMine || [];
+    if (mine.length === 0) {
+        mineEl.innerHTML = '';
+    } else {
+        mineEl.innerHTML = `
+            <div class="flex items-center justify-between px-1 pt-2">
+                <h4 class="text-xs font-black uppercase tracking-wider text-slate-500">Vara You Offered (${mine.length})</h4>
+            </div>
+        ` + mine.map((v) => `
+            <div class="bg-white rounded-2xl border border-gray-100 p-4 card-shadow space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${v.status === 'claimed' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
+                            ${v.status === 'claimed' ? `Claimed by ${escapeHtml(v.claimedByDriverName || 'Driver')}` : 'Open'}
+                        </span>
+                        <p class="text-xs font-black text-slate-900 mt-1.5">${escapeHtml(v.pickup)} → ${escapeHtml(v.drop)}</p>
+                        <p class="text-[10px] font-semibold text-slate-500">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)} • ₹${escapeHtml(Number(v.fare || 0).toLocaleString('en-IN'))}</p>
+                    </div>
+                    ${v.status === 'open' ? `<button type="button" data-cancel-vara="${escapeHtml(v.id)}" class="vara-cancel-btn text-[10px] font-bold text-red-600 px-2 py-1">Cancel</button>` : ''}
+                </div>
+            </div>
+        `).join('');
+
+        mineEl.querySelectorAll('.vara-cancel-btn').forEach((btn) => {
+            btn.addEventListener('click', () => cancelMyVara(btn.dataset.cancelVara));
+        });
+    }
+
+    refreshIcons();
+}
+
+async function submitDriverVara(event) {
+    event.preventDefault();
+    if (state.driverProfile?.verificationStatus !== 'verified') {
+        notify('Only verified drivers can offer extra vara.', 'error');
+        return;
+    }
+    try {
+        await authApi('/api/driver/vara', {
+            method: 'POST',
+            body: {
+                pickup: document.getElementById('vara-pickup').value.trim(),
+                drop: document.getElementById('vara-drop').value.trim(),
+                tripDate: document.getElementById('vara-date').value,
+                tripTime: document.getElementById('vara-time').value,
+                vehicleType: document.getElementById('vara-vehicle').value,
+                fare: Number(document.getElementById('vara-fare').value || 0),
+                notes: document.getElementById('vara-notes').value.trim()
+            }
+        });
+        event.target.reset();
+        const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+        document.getElementById('vara-date').value = tomorrow.toISOString().split('T')[0];
+        document.getElementById('vara-time').value = '09:00';
+        notify('Extra vara posted to the board!');
+        await refreshDriverVara();
+    } catch { /* toasted */ }
+}
+
+async function claimVaraOffer(source, id) {
+    try {
+        await authApi(`/api/driver/vara/${encodeURIComponent(source)}/${encodeURIComponent(id)}/claim`, {
+            method: 'POST'
+        });
+        notify('Vara claimed! Added to Your Trips.');
+        state.driverTab = 'trips';
+        await Promise.all([refreshDriverVara(), refreshDriverSummary()]);
+        renderDriverPortal();
+    } catch { /* toasted */ }
+}
+
+async function cancelMyVara(id) {
+    try {
+        await authApi(`/api/driver/vara/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        notify('Vara offer cancelled');
+        await refreshDriverVara();
+    } catch { /* toasted */ }
+}
+
 function renderDriverPortal() {
     const authGate = document.getElementById('driver-auth-gate');
     const portalBody = document.getElementById('driver-portal-body');
+    const tabsBar = document.getElementById('driver-dashboard-tabs');
     const accountBar = document.getElementById('driver-account-bar');
     const statusCard = document.getElementById('driver-status-card');
+    const quickVaraBanner = document.getElementById('driver-quick-vara-banner');
     const tripsSection = document.getElementById('driver-trips-section');
     const tripsList = document.getElementById('driver-trips-list');
     const reviewsSection = document.getElementById('driver-reviews-section');
@@ -749,7 +1055,9 @@ function renderDriverPortal() {
     accountBar.innerHTML = `
         <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 rounded-full bg-slate-900 text-yellow-brand flex items-center justify-center text-sm font-black shrink-0">${escapeHtml(initials)}</div>
+                ${isSafePhotoSrc(user.photoURL)
+                    ? `<img src="${escapeHtml(user.photoURL)}" alt="${escapeHtml(user.displayName || 'Driver')}" class="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0">`
+                    : `<div class="w-10 h-10 rounded-full bg-slate-900 text-yellow-brand flex items-center justify-center text-sm font-black shrink-0">${escapeHtml(initials)}</div>`}
                 <div class="min-w-0">
                     <p class="text-sm font-black text-slate-900 truncate">${escapeHtml(user.displayName || 'Driver')}</p>
                     <p class="text-[11px] text-slate-500 truncate">${escapeHtml(user.email || '')}</p>
@@ -763,10 +1071,23 @@ function renderDriverPortal() {
     `;
 
     const profile = state.driverProfile;
+    const setTabPanelVisibility = (activeTab) => {
+        ['overview', 'trips', 'vara', 'reviews', 'profile'].forEach((t) => {
+            const btn = document.getElementById(`drv-tab-${t}`);
+            const panel = document.getElementById(`driver-panel-${t}`);
+            const isActive = activeTab === t;
+            if (btn) {
+                btn.className = `${t === 'vara' ? 'relative ' : ''}py-2.5 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 text-[9px] font-black uppercase tracking-tight transition ${isActive ? 'bg-slate-900 text-yellow-brand shadow-md' : 'text-slate-500'}`;
+            }
+            if (panel) panel.classList.toggle('hidden', !isActive);
+        });
+    };
+
     if (!profile) {
+        if (tabsBar) tabsBar.classList.add('hidden');
+        setTabPanelVisibility('profile');
         statusCard.classList.add('hidden');
-        tripsSection.classList.add('hidden');
-        reviewsSection?.classList.add('hidden');
+        quickVaraBanner?.classList.add('hidden');
         formCard.classList.remove('hidden');
         if (formHeading) formHeading.textContent = 'Complete Driver Registration';
         if (formSubmitLabel) formSubmitLabel.textContent = 'Submit Registration';
@@ -775,9 +1096,16 @@ function renderDriverPortal() {
         return;
     }
 
+    if (tabsBar) tabsBar.classList.remove('hidden');
+    setTabPanelVisibility(state.driverTab || 'overview');
+
     const meta = statusBadgeMeta(profile.verificationStatus);
-    const localCompleted = state.driverTrips.filter((t) => t.status === 'completed').length;
-    const tripsCompleted = Math.max(localCompleted, Number(state.driverSummary.tripsCompleted || 0));
+    const localCompleted = state.driverTrips.filter((t) => t.status === 'completed');
+    const tripsCompleted = Math.max(localCompleted.length, Number(state.driverSummary.tripsCompleted || 0));
+    const localActive = state.driverTrips.filter((t) => ['assigned', 'accepted', 'in_progress'].includes(t.status)).length;
+    const activeTrips = Math.max(localActive, Number(state.driverSummary.activeTrips || 0));
+    const localEarnings = localCompleted.reduce((sum, t) => sum + (Number(t.fare) || 0), 0);
+    const totalEarnings = Math.max(localEarnings, Number(state.driverSummary.totalEarnings || 0));
     const reviewCount = Number(state.driverSummary.reviewCount || 0);
     const avgRating = Number(state.driverSummary.avgRating || 0);
 
@@ -788,50 +1116,67 @@ function renderDriverPortal() {
     statusCard.classList.remove('hidden');
     statusCard.innerHTML = `
         <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${meta.cls}">
-                    <i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i> ${meta.label}
-                </span>
-                <h4 class="text-lg font-black text-slate-900 mt-3 truncate">${escapeHtml(profile.name)}</h4>
-                <p class="text-xs font-semibold text-slate-600 mt-0.5">${escapeHtml(profile.plate)} • ${escapeHtml(profile.vehicleType)}</p>
-                <p class="text-[11px] text-slate-500 mt-1">${escapeHtml(profile.base)} • ${escapeHtml(profile.exp)}${profile.languages ? ` • ${escapeHtml(profile.languages)}` : ''}</p>
-                ${profile.bio ? `<p class="text-xs text-slate-600 mt-2 leading-relaxed">${escapeHtml(profile.bio)}</p>` : ''}
+            <div class="flex items-start gap-3.5 min-w-0">
+                ${driverAvatarHtml(profile, 'w-14 h-14 rounded-2xl', 'text-lg')}
+                <div class="min-w-0">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${meta.cls}">
+                        <i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i> ${meta.label}
+                    </span>
+                    <h4 class="text-lg font-black text-slate-900 mt-2 truncate">${escapeHtml(profile.name)}</h4>
+                    ${profile.username ? `<p class="text-xs font-bold text-slate-500 truncate">@${escapeHtml(profile.username)}</p>` : ''}
+                    <p class="text-xs font-semibold text-slate-600 mt-0.5">${escapeHtml(profile.plate)} • ${escapeHtml(profile.vehicleType)}</p>
+                    <p class="text-[11px] text-slate-500 mt-1">${escapeHtml(profile.base)} • ${escapeHtml(profile.exp)}${profile.languages ? ` • ${escapeHtml(profile.languages)}` : ''}</p>
+                    ${profile.bio ? `<p class="text-xs text-slate-600 mt-2 leading-relaxed">${escapeHtml(profile.bio)}</p>` : ''}
+                </div>
             </div>
             <button type="button" onclick="toggleDriverEditForm()" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[10px] font-black uppercase tracking-wider tap-scale shrink-0">
-                ${state.editingDriverProfile ? 'Close Edit' : 'Edit'}
+                Edit
             </button>
         </div>
 
-        <div class="grid grid-cols-3 gap-2 mt-4">
-            <div class="bg-slate-50 rounded-2xl p-3 text-center">
-                <p class="text-base font-black text-slate-900">${escapeHtml(tripsCompleted)}</p>
-                <p class="text-[8px] font-black uppercase tracking-wider text-slate-400">Completed</p>
+        <div class="grid grid-cols-4 gap-2 mt-4">
+            <div class="bg-green-50 rounded-2xl p-2.5 text-center border border-green-100">
+                <p class="text-sm font-black text-green-800 truncate">₹${escapeHtml(totalEarnings.toLocaleString('en-IN'))}</p>
+                <p class="text-[8px] font-black uppercase tracking-wider text-green-700/70">Earnings</p>
             </div>
-            <div class="bg-yellow-50 rounded-2xl p-3 text-center">
-                <p class="text-base font-black text-yellow-700">${reviewCount > 0 ? `${escapeHtml(avgRating.toFixed(1))}★` : 'New'}</p>
+            <div class="bg-blue-50 rounded-2xl p-2.5 text-center border border-blue-100">
+                <p class="text-sm font-black text-blue-800">${escapeHtml(activeTrips)}</p>
+                <p class="text-[8px] font-black uppercase tracking-wider text-blue-700/70">Active</p>
+            </div>
+            <div class="bg-slate-50 rounded-2xl p-2.5 text-center">
+                <p class="text-sm font-black text-slate-900">${escapeHtml(tripsCompleted)}</p>
+                <p class="text-[8px] font-black uppercase tracking-wider text-slate-400">Done</p>
+            </div>
+            <div class="bg-yellow-50 rounded-2xl p-2.5 text-center">
+                <p class="text-sm font-black text-yellow-700">${reviewCount > 0 ? `${escapeHtml(avgRating.toFixed(1))}★` : 'New'}</p>
                 <p class="text-[8px] font-black uppercase tracking-wider text-yellow-700/70">Rating</p>
-            </div>
-            <div class="bg-slate-50 rounded-2xl p-3 text-center">
-                <p class="text-base font-black text-slate-900">${escapeHtml(reviewCount)}</p>
-                <p class="text-[8px] font-black uppercase tracking-wider text-slate-400">Reviews</p>
             </div>
         </div>
 
         ${noteHtml}
         <div class="flex flex-wrap gap-2 mt-4">
-            <button type="button" onclick="sendDriverDocsWhatsApp()" class="px-4 py-2.5 rounded-xl bg-green-600 text-white text-[11px] font-bold tap-scale inline-flex items-center gap-1.5">
+            <button type="button" onclick="sendDriverDocsWhatsApp()" class="px-3.5 py-2.5 rounded-xl bg-green-600 text-white text-[11px] font-bold tap-scale inline-flex items-center gap-1.5">
                 <i data-lucide="message-circle" class="w-4 h-4"></i> Send Docs
             </button>
-            ${profile.verificationStatus === 'verified' ? `<button type="button" id="driver-view-public-btn" class="px-4 py-2.5 rounded-xl bg-slate-900 text-yellow-brand text-[11px] font-bold tap-scale inline-flex items-center gap-1.5"><i data-lucide="external-link" class="w-4 h-4"></i> Public Profile</button>` : ''}
+            ${profile.verificationStatus === 'verified' ? `
+                <button type="button" id="driver-view-public-btn" class="px-3.5 py-2.5 rounded-xl bg-slate-900 text-yellow-brand text-[11px] font-bold tap-scale inline-flex items-center gap-1.5"><i data-lucide="external-link" class="w-4 h-4"></i> Public Profile</button>
+                <button type="button" id="driver-copy-link-btn" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold tap-scale inline-flex items-center gap-1.5"><i data-lucide="share-2" class="w-4 h-4"></i> Share Link</button>
+            ` : ''}
         </div>
     `;
 
     document.getElementById('driver-view-public-btn')?.addEventListener('click', () => openDriverProfile(profile.id || user.uid));
+    document.getElementById('driver-copy-link-btn')?.addEventListener('click', () => copyDriverProfileLink(profile));
 
-    formCard.classList.toggle('hidden', !state.editingDriverProfile);
+    if (quickVaraBanner) {
+        quickVaraBanner.classList.toggle('hidden', profile.verificationStatus !== 'verified');
+    }
+    renderDriverPortalVaraBadges();
+
+    formCard.classList.remove('hidden');
     if (formHeading) formHeading.textContent = 'Update Vehicle & Profile';
     if (formSubmitLabel) formSubmitLabel.textContent = 'Save Profile Updates';
-    if (state.editingDriverProfile) populateDriverForm(profile, user);
+    if (state.driverTab === 'profile') populateDriverForm(profile, user);
 
     // Filter pills for driver's trips
     document.querySelectorAll('.drv-my-trip-filter').forEach((btn) => {
@@ -852,7 +1197,7 @@ function renderDriverPortal() {
             <div class="bg-white rounded-[2rem] border border-gray-100 p-6 text-center card-shadow">
                 <i data-lucide="calendar-clock" class="w-8 h-8 text-slate-300 mx-auto mb-2"></i>
                 <p class="text-sm font-bold text-slate-700">${state.myTripFilter === 'completed' ? 'No completed trips yet' : 'No trips in this view'}</p>
-                <p class="text-xs text-slate-400 mt-1">${profile.verificationStatus === 'verified' ? 'Trips assigned to you by dispatch appear here live.' : 'Once verified by the owner, trips can be assigned to you.'}</p>
+                <p class="text-xs text-slate-400 mt-1">${profile.verificationStatus === 'verified' ? 'Assigned trips and claimed vara appear here live.' : 'Once verified by the owner, trips can be assigned to you.'}</p>
             </div>
         `;
     } else {
@@ -863,6 +1208,8 @@ function renderDriverPortal() {
             const canStart = verified && t.status === 'accepted';
             const canComplete = verified && t.status === 'in_progress';
             const canCancel = verified && t.status === 'assigned';
+            const guestDigits = String(t.customerPhone || '').replace(/\D/g, '');
+            const guestWa = guestDigits.length >= 10 ? `https://wa.me/${guestDigits.length === 10 ? `91${guestDigits}` : guestDigits}` : '';
             return `
                 <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
                     <div class="flex items-start justify-between gap-2">
@@ -876,9 +1223,14 @@ function renderDriverPortal() {
                             <p class="text-[10px] font-bold text-slate-400">${escapeHtml(t.vehicleType || 'Any')}</p>
                         </div>
                     </div>
-                    <div class="bg-slate-50 rounded-2xl p-3 text-xs space-y-1">
+                    <div class="bg-slate-50 rounded-2xl p-3 text-xs space-y-1.5">
                         <p class="font-bold text-slate-800">Guest: ${escapeHtml(t.customerName)}</p>
-                        ${t.customerPhone ? `<a href="tel:${escapeHtml(t.customerPhone)}" class="inline-flex items-center gap-1.5 text-blue-600 font-bold"><i data-lucide="phone" class="w-3.5 h-3.5"></i> ${escapeHtml(t.customerPhone)}</a>` : ''}
+                        ${t.customerPhone ? `
+                            <div class="flex flex-wrap gap-2">
+                                <a href="tel:${escapeHtml(t.customerPhone)}" class="inline-flex items-center gap-1 text-blue-600 font-bold"><i data-lucide="phone" class="w-3.5 h-3.5"></i> ${escapeHtml(t.customerPhone)}</a>
+                                ${guestWa ? `<a href="${escapeHtml(guestWa)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-green-600 font-bold"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp</a>` : ''}
+                            </div>
+                        ` : ''}
                         ${t.notes ? `<p class="text-slate-600">${escapeHtml(t.notes)}</p>` : ''}
                     </div>
                     ${(canAccept || canStart || canComplete || canCancel) ? `
@@ -897,6 +1249,8 @@ function renderDriverPortal() {
             btn.addEventListener('click', () => updateTripStatusAsDriver(btn.dataset.tripId, btn.dataset.nextStatus));
         });
     }
+
+    renderDriverVaraBoard();
 
     // Driver's own reviews
     if (reviewsSection && reviewsList) {
@@ -1076,12 +1430,15 @@ function renderAdminDriversList() {
         return `
             <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border ${meta.cls}">
-                            <i data-lucide="${meta.icon}" class="w-3 h-3"></i> ${meta.label}
-                        </span>
-                        <h4 class="text-base font-black text-slate-900 mt-2 truncate">${escapeHtml(d.name)}</h4>
-                        <p class="text-[11px] text-slate-500 truncate">${escapeHtml(d.email)}</p>
+                    <div class="flex items-start gap-3 min-w-0">
+                        ${driverAvatarHtml(d, 'w-12 h-12 rounded-2xl', 'text-base')}
+                        <div class="min-w-0">
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border ${meta.cls}">
+                                <i data-lucide="${meta.icon}" class="w-3 h-3"></i> ${meta.label}
+                            </span>
+                            <h4 class="text-base font-black text-slate-900 mt-1.5 truncate">${escapeHtml(d.name)}</h4>
+                            <p class="text-[11px] text-slate-500 truncate">${d.username ? `<span class="font-bold text-slate-700">@${escapeHtml(d.username)}</span> • ` : ''}${escapeHtml(d.email)}</p>
+                        </div>
                     </div>
                     <div class="flex gap-1.5 shrink-0">
                         <button type="button" data-edit-drv="${escapeHtml(d.id)}" aria-label="Edit driver" class="admin-drv-edit w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center tap-scale"><i data-lucide="pencil" class="w-4 h-4"></i></button>
@@ -1314,6 +1671,8 @@ function openEditDriverModal(driverId) {
     if (!d) return;
     document.getElementById('edit-drv-id').value = d.id;
     document.getElementById('edit-drv-name').value = d.name || '';
+    document.getElementById('edit-drv-username').value = d.username || '';
+    renderPhotoPreview('edit-drv', d.photoUrl || '', d.name || 'DP');
     document.getElementById('edit-drv-phone').value = d.phone || '';
     document.getElementById('edit-drv-vehicle').value = d.vehicleType || VEHICLE_TYPES[0];
     document.getElementById('edit-drv-plate').value = d.plate || '';
@@ -1387,7 +1746,11 @@ function attachListenersForUser(user) {
     clearSubscriptions();
     state.driverProfile = null;
     state.driverTrips = [];
-    state.driverSummary = { tripsCompleted: 0, reviewCount: 0, avgRating: 0, reviews: [] };
+    state.driverSummary = { tripsCompleted: 0, activeTrips: 0, totalEarnings: 0, reviewCount: 0, avgRating: 0, reviews: [] };
+    state.driverTab = 'overview';
+    state.varaAvailable = [];
+    state.varaMine = [];
+    state.varaVerified = false;
     state.allDrivers = [];
     state.allTrips = [];
     state.allBookings = [];
@@ -1408,7 +1771,12 @@ function attachListenersForUser(user) {
         (snap) => {
             state.driverProfile = snap.exists() ? { id: snap.id, ...snap.data() } : null;
             renderDriverPortal();
-            if (state.driverProfile) refreshDriverSummary();
+            if (state.driverProfile) {
+                refreshDriverSummary();
+                if (state.driverProfile.verificationStatus === 'verified') {
+                    refreshDriverVara();
+                }
+            }
         },
         (err) => handleFirestoreError(err, 'get', `drivers/${user.uid}`)
     ));
@@ -1469,7 +1837,10 @@ async function signOutUser() {
 }
 
 // --- DRIVER ACTIONS ---
-function toggleDriverEditForm() { state.editingDriverProfile = !state.editingDriverProfile; renderDriverPortal(); }
+function toggleDriverEditForm() {
+    state.driverTab = 'profile';
+    renderDriverPortal();
+}
 
 async function submitDriverPortalForm(event) {
     event.preventDefault();
@@ -1481,6 +1852,13 @@ async function submitDriverPortalForm(event) {
     }
 
     const name = document.getElementById('drv-name').value.trim();
+    const rawUsername = document.getElementById('drv-username')?.value || '';
+    let username = normalizeUsername(rawUsername);
+    if (!rawUsername.trim() && !state.driverProfile) {
+        const auto = normalizeUsername(name);
+        if (auto.length >= 3) username = auto;
+    }
+    const photoUrl = (document.getElementById('drv-photo-url')?.value || '').trim();
     const phone = normalizeIndianPhone(document.getElementById('drv-phone').value);
     const vehicleType = document.getElementById('drv-vehicle-type').value;
     const plate = document.getElementById('drv-plate').value.trim().toUpperCase();
@@ -1499,6 +1877,12 @@ async function submitDriverPortalForm(event) {
     if (name.length < 2 || name.length > 80 || plate.length < 4 || plate.length > 20 || base.length < 2 || base.length > 100) {
         notify('Check field lengths (name, reg no., base)', 'error'); return;
     }
+    if (username && !/^[a-z0-9_]{3,30}$/.test(username)) {
+        notify('Username must be 3–30 chars (lowercase letters, numbers, _)', 'error'); return;
+    }
+    if (photoUrl && !isSafePhotoSrc(photoUrl)) {
+        notify('Invalid profile photo format', 'error'); return;
+    }
     if (!/^[6-9]\d{9}$/.test(phone)) { notify('Enter a valid 10-digit mobile number', 'error'); return; }
     if (!VEHICLE_TYPES.includes(vehicleType) || !EXP_OPTIONS.includes(exp)) { notify('Select a valid vehicle type and experience', 'error'); return; }
     if (services.length === 0) { notify('Select at least one preferred trip type', 'error'); return; }
@@ -1508,7 +1892,7 @@ async function submitDriverPortalForm(event) {
     try {
         if (state.driverProfile) {
             await updateDoc(ref, {
-                name, phone, vehicleType, plate, exp,
+                name, username, photoUrl, phone, vehicleType, plate, exp,
                 model: model.slice(0, 80),
                 license: license.slice(0, 30),
                 base, languages, bio, services,
@@ -1520,7 +1904,7 @@ async function submitDriverPortalForm(event) {
             await setDoc(ref, {
                 ownerId: user.uid,
                 email: user.email || '',
-                name, phone, vehicleType, plate, exp,
+                name, username, photoUrl, phone, vehicleType, plate, exp,
                 model: model.slice(0, 80),
                 license: license.slice(0, 30),
                 base, languages, bio, services,
@@ -1588,6 +1972,8 @@ async function saveAdminDriverEdit(event) {
             method: 'PATCH',
             body: {
                 name: document.getElementById('edit-drv-name').value.trim(),
+                username: normalizeUsername(document.getElementById('edit-drv-username')?.value || ''),
+                photoUrl: (document.getElementById('edit-drv-photo-url')?.value || '').trim(),
                 phone: document.getElementById('edit-drv-phone').value.trim(),
                 vehicleType: document.getElementById('edit-drv-vehicle').value,
                 plate: document.getElementById('edit-drv-plate').value.trim().toUpperCase(),
@@ -1762,6 +2148,11 @@ window.signInWithGoogle = signInWithGoogle;
 window.signOutUser = signOutUser;
 window.submitDriverPortalForm = submitDriverPortalForm;
 window.toggleDriverEditForm = toggleDriverEditForm;
+window.switchDriverTab = switchDriverTab;
+window.refreshDriverVara = refreshDriverVara;
+window.submitDriverVara = submitDriverVara;
+window.handleDriverPhotoFile = handleDriverPhotoFile;
+window.clearDriverPhoto = clearDriverPhoto;
 window.sendDriverDocsWhatsApp = sendDriverDocsWhatsApp;
 window.setMyTripFilter = setMyTripFilter;
 window.loadPublicDrivers = loadPublicDrivers;
@@ -1798,14 +2189,19 @@ async function initPortal() {
         console.error('Portal init error:', err);
     }
 
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+
     const tripDateEl = document.getElementById('trip-date');
     const tripTimeEl = document.getElementById('trip-time');
-    if (tripDateEl && !tripDateEl.value) {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        tripDateEl.value = tomorrow.toISOString().split('T')[0];
-    }
+    if (tripDateEl && !tripDateEl.value) tripDateEl.value = tomorrowStr;
     if (tripTimeEl && !tripTimeEl.value) tripTimeEl.value = '09:00';
+
+    const varaDateEl = document.getElementById('vara-date');
+    const varaTimeEl = document.getElementById('vara-time');
+    if (varaDateEl && !varaDateEl.value) varaDateEl.value = tomorrowStr;
+    if (varaTimeEl && !varaTimeEl.value) varaTimeEl.value = '09:00';
 }
 
 initPortal();

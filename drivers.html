@@ -258,6 +258,18 @@
             }
         }
 
+        function isSafePhotoSrc(url) {
+            if (!url || typeof url !== 'string') return false;
+            return /^https:\/\/.+/i.test(url) || /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+        }
+
+        function driverAvatarHtml(d, sizeCls = 'w-14 h-14 rounded-2xl', textCls = 'text-lg') {
+            if (isSafePhotoSrc(d?.photoUrl)) {
+                return `<img src="${escapeHtml(d.photoUrl)}" alt="${escapeHtml(d?.name || 'Driver')}" class="${sizeCls} shrink-0 object-cover border border-slate-200 bg-slate-900">`;
+            }
+            return `<div class="${sizeCls} shrink-0 bg-slate-900 text-yellow-brand flex items-center justify-center ${textCls} font-black">${escapeHtml(initialsFor(d?.name))}</div>`;
+        }
+
         function applyFilters() {
             const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
             const sortBy = document.getElementById('sort-select').value;
@@ -265,7 +277,7 @@
             let list = allDrivers.filter((d) => {
                 if (activeService !== 'all' && !(d.services || []).includes(activeService)) return false;
                 if (!q) return true;
-                const haystack = [d.name, d.vehicleType, d.model, d.base, d.languages, d.bio, ...(d.services || [])].join(' ').toLowerCase();
+                const haystack = [d.name, d.username ? `@${d.username} ${d.username}` : '', d.vehicleType, d.model, d.base, d.languages, d.bio, ...(d.services || [])].join(' ').toLowerCase();
                 return haystack.includes(q);
             });
 
@@ -308,11 +320,12 @@
                     <article class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 flex flex-col justify-between gap-4">
                         <div class="space-y-4">
                             <div class="flex items-start gap-4">
-                                <div class="w-14 h-14 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-lg font-black">${escapeHtml(initialsFor(d.name))}</div>
+                                ${driverAvatarHtml(d, 'w-14 h-14 rounded-2xl', 'text-lg')}
                                 <div class="min-w-0 flex-1">
-                                    <div class="flex items-center gap-1.5">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
                                         <h3 class="text-lg font-black text-slate-900 truncate">${escapeHtml(d.name)}</h3>
                                         <i data-lucide="badge-check" class="w-4 h-4 text-green-600 shrink-0" title="Verified"></i>
+                                        ${d.username ? `<span class="text-xs font-bold text-slate-400 truncate">@${escapeHtml(d.username)}</span>` : ''}
                                     </div>
                                     <p class="text-xs font-semibold text-slate-500 mt-0.5 truncate">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
                                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs font-black">
@@ -394,9 +407,10 @@
 
             body.innerHTML = `
                 <div class="flex items-center gap-4">
-                    <div class="w-16 h-16 shrink-0 rounded-2xl bg-slate-900 text-yellow-brand flex items-center justify-center text-xl font-black">${escapeHtml(initialsFor(d.name))}</div>
+                    ${driverAvatarHtml(d, 'w-16 h-16 rounded-2xl', 'text-xl')}
                     <div class="min-w-0">
                         <h2 class="text-xl font-black text-slate-900 truncate">${escapeHtml(d.name)}</h2>
+                        ${d.username ? `<p class="text-xs font-bold text-slate-500 truncate">@${escapeHtml(d.username)}</p>` : ''}
                         <p class="text-xs font-semibold text-slate-500 truncate">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>
                         <p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(d.base || 'Darjeeling')} • ${escapeHtml(d.exp || 'Experienced')}</p>
                     </div>
@@ -499,6 +513,13 @@
                 if (data.companyWhatsApp) companyWhatsApp = data.companyWhatsApp;
                 updateSummaryStats(allDrivers);
                 applyFilters();
+                const uParam = new URLSearchParams(window.location.search).get('u');
+                if (uParam) {
+                    const cleanU = uParam.trim().toLowerCase().replace(/^@+/, '');
+                    const match = allDrivers.find((d) => d.id === uParam || (d.username && d.username === cleanU));
+                    if (match) openProfileModal(match.id);
+                    else if (cleanU.length >= 3) openProfileModal(cleanU);
+                }
             } catch (err) {
                 console.error(err);
                 document.getElementById('drivers-grid').innerHTML = `

@@ -1,4 +1,4 @@
-// Darjeeling Taxi Service — Mapbox Integration (Pin Picker, Autocomplete, Live Route & ETA, Stands Map)
+// Darjeeling Taxi Service — Interactive Map Module (Mapbox GL JS + Zero-Token Leaflet Fallback)
 
 const DARJEELING_CENTER = [88.2636, 27.0410]; // [lng, lat]
 const DARJEELING_BBOX = '87.90,26.55,88.70,27.32'; // Covers Siliguri / NJP / Bagdogra / Darjeeling / Kalimpong / Mirik
@@ -18,6 +18,7 @@ const DARJEELING_LANDMARKS = [
 
 const mapState = {
     token: '',
+    engine: null, // 'mapbox' | 'leaflet' | null
     bookingMap: null,
     standsMap: null,
     helpMap: null,
@@ -26,7 +27,8 @@ const mapState = {
     drop: null,   // { lng, lat, label }
     pickupMarker: null,
     dropMarker: null,
-    routeInfo: null, // { distanceKm, durationMin }
+    leafletRouteLayer: null,
+    routeInfo: null, // { distanceKm, durationMin, durationLabel }
     routeReqSeq: 0,
     acTimers: { pickup: null, drop: null }
 };
@@ -52,18 +54,31 @@ function formatDuration(seconds) {
     return mins > 0 ? `${hrs} hr ${mins} min` : `${hrs} hr`;
 }
 
+function makePinHtml(color, label, size = 28, fontSize = 11) {
+    return `<div style="
+        width:${size}px; height:${size}px; border-radius:9999px;
+        background:${color}; border:3px solid #ffffff;
+        box-shadow:0 6px 16px rgba(15, 23, 42, 0.35);
+        display:flex; align-items:center; justify-content:center;
+        color:${color === '#FFC801' ? '#0f172a' : '#ffffff'}; font-size:${fontSize}px; font-weight:900;
+        cursor:grab; font-family:'Plus Jakarta Sans', sans-serif;
+    ">${label}</div>`;
+}
+
 function makePinEl(color, label) {
-    const el = document.createElement('div');
-    el.style.cssText = `
-        width: 28px; height: 28px; border-radius: 9999px;
-        background: ${color}; border: 3px solid #ffffff;
-        box-shadow: 0 6px 16px rgba(15, 23, 42, 0.35);
-        display: flex; align-items: center; justify-content: center;
-        color: #fff; font-size: 11px; font-weight: 900;
-        cursor: grab; font-family: 'Plus Jakarta Sans', sans-serif;
-    `;
-    el.textContent = label;
-    return el;
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = makePinHtml(color, label);
+    return wrapper.firstElementChild;
+}
+
+function makeLeafletIcon(color, label, size = 28, fontSize = 11) {
+    return window.L.divIcon({
+        className: '',
+        html: makePinHtml(color, label, size, fontSize),
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -size / 2]
+    });
 }
 
 function findLandmarkMatch(text) {
@@ -73,142 +88,6 @@ function findLandmarkMatch(text) {
         const name = l.name.toLowerCase();
         return name === q || name.includes(q) || q.includes(name.split(' / ')[0].toLowerCase()) || q.includes(name.split(' (')[0].toLowerCase());
     }) || null;
-}
-
-// --- Pin Mode & Controls ---
-function setMapPickMode(mode) {
-    mapState.pickMode = mode === 'drop' ? 'drop' : 'pickup';
-    const pBtn = document.getElementById('map-mode-pickup');
-    const dBtn = document.getElementById('map-mode-drop');
-    if (pBtn) {
-        pBtn.className = `px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5 ${mapState.pickMode === 'pickup' ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`;
-    }
-    if (dBtn) {
-        dBtn.className = `px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5 ${mapState.pickMode === 'drop' ? 'bg-red-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`;
-    }
-    const hint = document.getElementById('booking-map-hint');
-    if (hint) {
-        hint.textContent = mapState.pickMode === 'pickup'
-            ? 'Tap map or drag green pin to set Pickup'
-            : 'Tap map or drag red pin to set Drop';
-    }
-}
-
-function updateMarkersAndRoute() {
-    const map = mapState.bookingMap;
-    if (!map || !window.mapboxgl) return;
-
-    if (mapState.pickup) {
-        if (!mapState.pickupMarker) {
-            mapState.pickupMarker = new mapboxgl.Marker({ element: makePinEl('#16a34a', 'P'), draggable: true })
-                .setLngLat([mapState.pickup.lng, mapState.pickup.lat])
-                .addTo(map);
-            mapState.pickupMarker.on('dragend', async () => {
-                const { lng, lat } = mapState.pickupMarker.getLngLat();
-                await setBookingPoint('pickup', { lng, lat }, true);
-            });
-        } else {
-            mapState.pickupMarker.setLngLat([mapState.pickup.lng, mapState.pickup.lat]);
-        }
-    }
-
-    if (mapState.drop) {
-        if (!mapState.dropMarker) {
-            mapState.dropMarker = new mapboxgl.Marker({ element: makePinEl('#dc2626', 'D'), draggable: true })
-                .setLngLat([mapState.drop.lng, mapState.drop.lat])
-                .addTo(map);
-            mapState.dropMarker.on('dragend', async () => {
-                const { lng, lat } = mapState.dropMarker.getLngLat();
-                await setBookingPoint('drop', { lng, lat }, true);
-            });
-        } else {
-            mapState.dropMarker.setLngLat([mapState.drop.lng, mapState.drop.lat]);
-        }
-    }
-
-    if (mapState.pickup && mapState.drop) {
-        fetchAndDrawRoute();
-    } else {
-        clearRouteLine();
-        const pt = mapState.pickup || mapState.drop;
-        if (pt) map.easeTo({ center: [pt.lng, pt.lat], zoom: 14, duration: 500 });
-    }
-}
-
-function clearRouteLine() {
-    mapState.routeInfo = null;
-    const summaryEl = document.getElementById('route-eta-bar');
-    if (summaryEl) summaryEl.classList.add('hidden');
-    const map = mapState.bookingMap;
-    if (map && map.getSource('booking-route')) {
-        map.getSource('booking-route').setData({ type: 'FeatureCollection', features: [] });
-    }
-}
-
-async function fetchAndDrawRoute() {
-    const map = mapState.bookingMap;
-    if (!map || !mapState.token || !mapState.pickup || !mapState.drop) return;
-
-    const seq = ++mapState.routeReqSeq;
-    const coords = `${mapState.pickup.lng},${mapState.pickup.lat};${mapState.drop.lng},${mapState.drop.lat}`;
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coords}?geometries=geojson&overview=full&access_token=${encodeURIComponent(mapState.token)}`;
-
-    try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Directions HTTP ' + res.status);
-        const data = await res.json();
-        if (seq !== mapState.routeReqSeq) return;
-        const route = data.routes && data.routes[0];
-        if (!route || !route.geometry) {
-            clearRouteLine();
-            return;
-        }
-
-        const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
-        const durationMin = Math.max(1, Math.round(route.duration / 60));
-        mapState.routeInfo = { distanceKm, durationMin, durationLabel: formatDuration(route.duration) };
-
-        const summaryEl = document.getElementById('route-eta-bar');
-        const distEl = document.getElementById('route-distance-text');
-        const etaEl = document.getElementById('route-eta-text');
-        if (summaryEl && distEl && etaEl) {
-            distEl.textContent = `${distanceKm.toFixed(1)} km`;
-            etaEl.textContent = `~${mapState.routeInfo.durationLabel} drive`;
-            summaryEl.classList.remove('hidden');
-        }
-
-        const feature = { type: 'Feature', properties: {}, geometry: route.geometry };
-        const applyLine = () => {
-            if (!map.getSource('booking-route')) {
-                map.addSource('booking-route', { type: 'geojson', data: feature });
-                map.addLayer({
-                    id: 'booking-route-outline',
-                    type: 'line',
-                    source: 'booking-route',
-                    layout: { 'line-join': 'round', 'line-cap': 'round' },
-                    paint: { 'line-color': '#0f172a', 'line-width': 7, 'line-opacity': 0.85 }
-                });
-                map.addLayer({
-                    id: 'booking-route-line',
-                    type: 'line',
-                    source: 'booking-route',
-                    layout: { 'line-join': 'round', 'line-cap': 'round' },
-                    paint: { 'line-color': '#FFC801', 'line-width': 4 }
-                });
-            } else {
-                map.getSource('booking-route').setData(feature);
-            }
-            const bounds = new mapboxgl.LngLatBounds();
-            route.geometry.coordinates.forEach((c) => bounds.extend(c));
-            map.fitBounds(bounds, { padding: 42, maxZoom: 15, duration: 600 });
-        };
-
-        if (map.isStyleLoaded()) applyLine();
-        else map.once('load', applyLine);
-    } catch (err) {
-        console.warn('Route calculation failed:', err);
-        clearRouteLine();
-    }
 }
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -251,6 +130,236 @@ function formatNominatimLabel(data) {
     return '';
 }
 
+function resizeMapInstance(map) {
+    if (!map) return;
+    if (mapState.engine === 'mapbox' && typeof map.resize === 'function') map.resize();
+    if (mapState.engine === 'leaflet' && typeof map.invalidateSize === 'function') map.invalidateSize();
+}
+
+function focusMapPoint(map, lng, lat, zoom = 14) {
+    if (!map) return;
+    if (mapState.engine === 'mapbox') {
+        map.easeTo({ center: [lng, lat], zoom, duration: 500 });
+    } else if (mapState.engine === 'leaflet') {
+        map.setView([lat, lng], zoom, { animate: true });
+    }
+}
+
+// --- Pin Mode & Controls ---
+function setMapPickMode(mode) {
+    mapState.pickMode = mode === 'drop' ? 'drop' : 'pickup';
+    const pBtn = document.getElementById('map-mode-pickup');
+    const dBtn = document.getElementById('map-mode-drop');
+    if (pBtn) {
+        pBtn.className = `px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5 ${mapState.pickMode === 'pickup' ? 'bg-green-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`;
+    }
+    if (dBtn) {
+        dBtn.className = `px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1.5 ${mapState.pickMode === 'drop' ? 'bg-red-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600'}`;
+    }
+    const hint = document.getElementById('booking-map-hint');
+    if (hint) {
+        hint.textContent = mapState.pickMode === 'pickup'
+            ? 'Tap map or drag green pin to set Pickup'
+            : 'Tap map or drag red pin to set Drop';
+    }
+}
+
+function updateMarkersAndRoute() {
+    const map = mapState.bookingMap;
+    if (!map || !mapState.engine) return;
+
+    if (mapState.engine === 'mapbox') {
+        if (mapState.pickup) {
+            if (!mapState.pickupMarker) {
+                mapState.pickupMarker = new mapboxgl.Marker({ element: makePinEl('#16a34a', 'P'), draggable: true })
+                    .setLngLat([mapState.pickup.lng, mapState.pickup.lat])
+                    .addTo(map);
+                mapState.pickupMarker.on('dragend', async () => {
+                    const { lng, lat } = mapState.pickupMarker.getLngLat();
+                    await setBookingPoint('pickup', { lng, lat }, true);
+                });
+            } else {
+                mapState.pickupMarker.setLngLat([mapState.pickup.lng, mapState.pickup.lat]);
+            }
+        }
+        if (mapState.drop) {
+            if (!mapState.dropMarker) {
+                mapState.dropMarker = new mapboxgl.Marker({ element: makePinEl('#dc2626', 'D'), draggable: true })
+                    .setLngLat([mapState.drop.lng, mapState.drop.lat])
+                    .addTo(map);
+                mapState.dropMarker.on('dragend', async () => {
+                    const { lng, lat } = mapState.dropMarker.getLngLat();
+                    await setBookingPoint('drop', { lng, lat }, true);
+                });
+            } else {
+                mapState.dropMarker.setLngLat([mapState.drop.lng, mapState.drop.lat]);
+            }
+        }
+    } else if (mapState.engine === 'leaflet') {
+        if (mapState.pickup) {
+            if (!mapState.pickupMarker) {
+                mapState.pickupMarker = window.L.marker([mapState.pickup.lat, mapState.pickup.lng], {
+                    icon: makeLeafletIcon('#16a34a', 'P'),
+                    draggable: true
+                }).addTo(map);
+                mapState.pickupMarker.on('dragend', async () => {
+                    const { lat, lng } = mapState.pickupMarker.getLatLng();
+                    await setBookingPoint('pickup', { lng, lat }, true);
+                });
+            } else {
+                mapState.pickupMarker.setLatLng([mapState.pickup.lat, mapState.pickup.lng]);
+            }
+        }
+        if (mapState.drop) {
+            if (!mapState.dropMarker) {
+                mapState.dropMarker = window.L.marker([mapState.drop.lat, mapState.drop.lng], {
+                    icon: makeLeafletIcon('#dc2626', 'D'),
+                    draggable: true
+                }).addTo(map);
+                mapState.dropMarker.on('dragend', async () => {
+                    const { lat, lng } = mapState.dropMarker.getLatLng();
+                    await setBookingPoint('drop', { lng, lat }, true);
+                });
+            } else {
+                mapState.dropMarker.setLatLng([mapState.drop.lat, mapState.drop.lng]);
+            }
+        }
+    }
+
+    if (mapState.pickup && mapState.drop) {
+        fetchAndDrawRoute();
+    } else {
+        clearRouteLine();
+        const pt = mapState.pickup || mapState.drop;
+        if (pt) focusMapPoint(map, pt.lng, pt.lat, 15);
+    }
+}
+
+function clearRouteLine() {
+    mapState.routeInfo = null;
+    const summaryEl = document.getElementById('route-eta-bar');
+    if (summaryEl) summaryEl.classList.add('hidden');
+    const map = mapState.bookingMap;
+    if (!map) return;
+    if (mapState.engine === 'mapbox' && map.getSource('booking-route')) {
+        map.getSource('booking-route').setData({ type: 'FeatureCollection', features: [] });
+    }
+    if (mapState.engine === 'leaflet' && mapState.leafletRouteLayer) {
+        map.removeLayer(mapState.leafletRouteLayer);
+        mapState.leafletRouteLayer = null;
+    }
+}
+
+function applyRouteSummary(distanceKm, durationSec) {
+    const durationMin = Math.max(1, Math.round(durationSec / 60));
+    mapState.routeInfo = { distanceKm, durationMin, durationLabel: formatDuration(durationSec) };
+    const summaryEl = document.getElementById('route-eta-bar');
+    const distEl = document.getElementById('route-distance-text');
+    const etaEl = document.getElementById('route-eta-text');
+    if (summaryEl && distEl && etaEl) {
+        distEl.textContent = `${distanceKm.toFixed(1)} km`;
+        etaEl.textContent = `~${mapState.routeInfo.durationLabel} drive`;
+        summaryEl.classList.remove('hidden');
+    }
+}
+
+async function fetchAndDrawRoute() {
+    const map = mapState.bookingMap;
+    if (!map || !mapState.pickup || !mapState.drop) return;
+
+    const seq = ++mapState.routeReqSeq;
+    const coords = `${mapState.pickup.lng},${mapState.pickup.lat};${mapState.drop.lng},${mapState.drop.lat}`;
+
+    if (mapState.engine === 'mapbox' && mapState.token) {
+        const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coords}?geometries=geojson&overview=full&access_token=${encodeURIComponent(mapState.token)}`;
+        try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('Directions HTTP ' + res.status);
+            const data = await res.json();
+            if (seq !== mapState.routeReqSeq) return;
+            const route = data.routes && data.routes[0];
+            if (!route || !route.geometry) {
+                clearRouteLine();
+                return;
+            }
+            const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+            applyRouteSummary(distanceKm, route.duration);
+
+            const feature = { type: 'Feature', properties: {}, geometry: route.geometry };
+            const applyLine = () => {
+                if (!map.getSource('booking-route')) {
+                    map.addSource('booking-route', { type: 'geojson', data: feature });
+                    map.addLayer({
+                        id: 'booking-route-outline',
+                        type: 'line',
+                        source: 'booking-route',
+                        layout: { 'line-join': 'round', 'line-cap': 'round' },
+                        paint: { 'line-color': '#0f172a', 'line-width': 7, 'line-opacity': 0.85 }
+                    });
+                    map.addLayer({
+                        id: 'booking-route-line',
+                        type: 'line',
+                        source: 'booking-route',
+                        layout: { 'line-join': 'round', 'line-cap': 'round' },
+                        paint: { 'line-color': '#FFC801', 'line-width': 4 }
+                    });
+                } else {
+                    map.getSource('booking-route').setData(feature);
+                }
+                const bounds = new mapboxgl.LngLatBounds();
+                route.geometry.coordinates.forEach((c) => bounds.extend(c));
+                map.fitBounds(bounds, { padding: 42, maxZoom: 15, duration: 600 });
+            };
+            if (map.isStyleLoaded()) applyLine();
+            else map.once('load', applyLine);
+        } catch (err) {
+            console.warn('Route calculation failed:', err);
+            clearRouteLine();
+        }
+        return;
+    }
+
+    // Leaflet engine: OSRM driving directions with straight-line fallback
+    if (mapState.engine === 'leaflet') {
+        let latLngs = null;
+        try {
+            const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`;
+            const res = await fetch(osrmUrl);
+            if (res.ok) {
+                const data = await res.json();
+                if (seq !== mapState.routeReqSeq) return;
+                const route = data.routes && data.routes[0];
+                if (route?.geometry?.coordinates?.length) {
+                    latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+                    const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
+                    applyRouteSummary(distanceKm, route.duration);
+                }
+            }
+        } catch { /* fall through to direct estimate */ }
+
+        if (!latLngs) {
+            if (seq !== mapState.routeReqSeq) return;
+            latLngs = [
+                [mapState.pickup.lat, mapState.pickup.lng],
+                [mapState.drop.lat, mapState.drop.lng]
+            ];
+            const airKm = haversineKm(mapState.pickup.lat, mapState.pickup.lng, mapState.drop.lat, mapState.drop.lng);
+            const estKm = Math.max(0.5, Math.round(airKm * 1.35 * 10) / 10);
+            const estSec = Math.round((estKm / 22) * 3600);
+            applyRouteSummary(estKm, estSec);
+        }
+
+        if (mapState.leafletRouteLayer) {
+            map.removeLayer(mapState.leafletRouteLayer);
+        }
+        mapState.leafletRouteLayer = window.L.layerGroup([
+            window.L.polyline(latLngs, { color: '#0f172a', weight: 7, opacity: 0.85 }),
+            window.L.polyline(latLngs, { color: '#FFC801', weight: 4, opacity: 1 })
+        ]).addTo(map);
+        map.fitBounds(window.L.latLngBounds(latLngs), { padding: [36, 36], maxZoom: 15 });
+    }
+}
+
 async function reverseGeocode(lng, lat) {
     // 1. Try Mapbox Reverse Geocoding when token is configured
     if (mapState.token) {
@@ -291,19 +400,35 @@ async function reverseGeocode(lng, lat) {
 async function forwardGeocodeOne(query) {
     const landmark = findLandmarkMatch(query);
     if (landmark) return { lng: landmark.lng, lat: landmark.lat, label: landmark.name };
-    if (!mapState.token || !query || query.trim().length < 2) return null;
-    try {
-        const url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(query.trim())}&proximity=${DARJEELING_CENTER[0]},${DARJEELING_CENTER[1]}&country=IN&bbox=${DARJEELING_BBOX}&limit=1&access_token=${encodeURIComponent(mapState.token)}`;
-        const res = await fetch(url);
-        if (!res.ok) return null;
-        const data = await res.json();
-        const feat = data.features && data.features[0];
-        if (!feat?.geometry?.coordinates) return null;
-        const [lng, lat] = feat.geometry.coordinates;
-        return { lng, lat, label: feat.properties?.name_preferred || feat.properties?.name || query };
-    } catch {
-        return null;
+    if (!query || query.trim().length < 2) return null;
+
+    if (mapState.token) {
+        try {
+            const url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(query.trim())}&proximity=${DARJEELING_CENTER[0]},${DARJEELING_CENTER[1]}&country=IN&bbox=${DARJEELING_BBOX}&limit=1&access_token=${encodeURIComponent(mapState.token)}`;
+            const res = await fetch(url);
+            if (res.ok) {
+                const data = await res.json();
+                const feat = data.features && data.features[0];
+                if (feat?.geometry?.coordinates) {
+                    const [lng, lat] = feat.geometry.coordinates;
+                    return { lng, lat, label: feat.properties?.name_preferred || feat.properties?.name || query };
+                }
+            }
+        } catch { /* fall through to Nominatim */ }
     }
+
+    try {
+        const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query.trim())}&viewbox=87.90,27.32,88.70,26.55&countrycodes=in&limit=1`;
+        const res = await fetch(nomUrl, { headers: { 'Accept-Language': 'en' } });
+        if (res.ok) {
+            const data = await res.json();
+            const first = Array.isArray(data) && data[0];
+            if (first && first.lat && first.lon) {
+                return { lng: Number(first.lon), lat: Number(first.lat), label: first.name || query };
+            }
+        }
+    } catch { /* noop */ }
+    return null;
 }
 
 async function setBookingPoint(kind, { lng, lat, label }, shouldReverse = false) {
@@ -311,6 +436,8 @@ async function setBookingPoint(kind, { lng, lat, label }, shouldReverse = false)
     mapState[kind] = { lng, lat, label: finalLabel };
     const inputEl = document.getElementById(kind === 'pickup' ? 'pickup-loc' : 'drop-loc');
     if (inputEl && finalLabel) inputEl.value = finalLabel;
+    initBookingMap();
+    resizeMapInstance(mapState.bookingMap);
     updateMarkersAndRoute();
 }
 
@@ -319,6 +446,9 @@ function useCurrentLocationForPickup() {
         notifyMap('Location not supported on this device', 'error');
         return;
     }
+    initBookingMap();
+    resizeMapInstance(mapState.bookingMap);
+    document.getElementById('booking-map-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     notifyMap('Detecting your location...');
     navigator.geolocation.getCurrentPosition(
         async (pos) => {
@@ -399,22 +529,30 @@ function attachAutocomplete(kind) {
             .filter((l) => `${l.name} ${l.sub}`.toLowerCase().includes(qLower))
             .slice(0, 3);
 
-        if (!mapState.token) {
-            renderAutocompleteBox(kind, localMatches);
-            return;
-        }
-
         mapState.acTimers[kind] = setTimeout(async () => {
             try {
-                const url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(q)}&proximity=${DARJEELING_CENTER[0]},${DARJEELING_CENTER[1]}&country=IN&bbox=${DARJEELING_BBOX}&limit=4&access_token=${encodeURIComponent(mapState.token)}`;
-                const res = await fetch(url);
-                const data = res.ok ? await res.json() : { features: [] };
-                const remote = (data.features || []).map((f) => ({
-                    name: f.properties?.name_preferred || f.properties?.name || '',
-                    sub: f.properties?.place_formatted || f.properties?.full_address || '',
-                    lng: f.geometry?.coordinates?.[0],
-                    lat: f.geometry?.coordinates?.[1]
-                })).filter((x) => x.name && Number.isFinite(x.lng) && Number.isFinite(x.lat));
+                let remote = [];
+                if (mapState.token) {
+                    const url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(q)}&proximity=${DARJEELING_CENTER[0]},${DARJEELING_CENTER[1]}&country=IN&bbox=${DARJEELING_BBOX}&limit=4&access_token=${encodeURIComponent(mapState.token)}`;
+                    const res = await fetch(url);
+                    const data = res.ok ? await res.json() : { features: [] };
+                    remote = (data.features || []).map((f) => ({
+                        name: f.properties?.name_preferred || f.properties?.name || '',
+                        sub: f.properties?.place_formatted || f.properties?.full_address || '',
+                        lng: f.geometry?.coordinates?.[0],
+                        lat: f.geometry?.coordinates?.[1]
+                    })).filter((x) => x.name && Number.isFinite(x.lng) && Number.isFinite(x.lat));
+                } else {
+                    const nomUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&viewbox=87.90,27.32,88.70,26.55&countrycodes=in&limit=4`;
+                    const res = await fetch(nomUrl, { headers: { 'Accept-Language': 'en' } });
+                    const data = res.ok ? await res.json() : [];
+                    remote = (Array.isArray(data) ? data : []).map((f) => ({
+                        name: f.name || String(f.display_name || '').split(',')[0],
+                        sub: String(f.display_name || '').split(',').slice(1, 3).join(', ').trim(),
+                        lng: Number(f.lon),
+                        lat: Number(f.lat)
+                    })).filter((x) => x.name && Number.isFinite(x.lng) && Number.isFinite(x.lat));
+                }
 
                 const seen = new Set(localMatches.map((x) => x.name.toLowerCase()));
                 const merged = [...localMatches, ...remote.filter((x) => !seen.has(x.name.toLowerCase()))].slice(0, 5);
@@ -434,71 +572,110 @@ function attachAutocomplete(kind) {
 function initBookingMap() {
     const el = document.getElementById('booking-map');
     const wrap = document.getElementById('booking-map-wrap');
-    if (!el || !wrap || !window.mapboxgl || !mapState.token) return;
+    if (!el || !wrap || !mapState.engine) return;
 
     wrap.classList.remove('hidden');
     if (mapState.bookingMap) return;
 
-    mapboxgl.accessToken = mapState.token;
-    const map = new mapboxgl.Map({
-        container: el,
-        style: 'mapbox://styles/mapbox/streets-v12',
-        center: DARJEELING_CENTER,
-        zoom: 13,
-        attributionControl: true
-    });
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-    map.on('click', async (e) => {
-        await setBookingPoint(mapState.pickMode, { lng: e.lngLat.lng, lat: e.lngLat.lat }, true);
-        if (mapState.pickMode === 'pickup' && !mapState.drop) setMapPickMode('drop');
-    });
-    mapState.bookingMap = map;
+    if (mapState.engine === 'mapbox') {
+        mapboxgl.accessToken = mapState.token;
+        const map = new mapboxgl.Map({
+            container: el,
+            style: 'mapbox://styles/mapbox/streets-v12',
+            center: DARJEELING_CENTER,
+            zoom: 13,
+            attributionControl: true
+        });
+        map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+        map.on('click', async (e) => {
+            await setBookingPoint(mapState.pickMode, { lng: e.lngLat.lng, lat: e.lngLat.lat }, true);
+            if (mapState.pickMode === 'pickup' && !mapState.drop) setMapPickMode('drop');
+        });
+        mapState.bookingMap = map;
+        return;
+    }
+
+    if (mapState.engine === 'leaflet') {
+        const map = window.L.map(el, { zoomControl: true }).setView([DARJEELING_CENTER[1], DARJEELING_CENTER[0]], 13);
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        map.on('click', async (e) => {
+            await setBookingPoint(mapState.pickMode, { lng: e.latlng.lng, lat: e.latlng.lat }, true);
+            if (mapState.pickMode === 'pickup' && !mapState.drop) setMapPickMode('drop');
+        });
+        mapState.bookingMap = map;
+        setTimeout(() => map.invalidateSize(), 150);
+    }
 }
 
 function buildStandsMap(containerId, wrapId, center, zoom) {
     const el = document.getElementById(containerId);
     const wrap = document.getElementById(wrapId);
-    if (!el || !wrap || !window.mapboxgl || !mapState.token) return null;
+    if (!el || !wrap || !mapState.engine) return null;
 
     wrap.classList.remove('hidden');
-    mapboxgl.accessToken = mapState.token;
-    const map = new mapboxgl.Map({
-        container: el,
-        style: 'mapbox://styles/mapbox/streets-v12',
-        center,
-        zoom,
-        attributionControl: true
-    });
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-
     const stands = DARJEELING_LANDMARKS.filter((l) => l.lat >= 26.98 && l.lat <= 27.08);
-    stands.forEach((s) => {
-        const pin = makePinEl(s.isOffice ? '#0f172a' : '#FFC801', s.isOffice ? '★' : '●');
-        if (!s.isOffice) {
-            pin.style.color = '#0f172a';
-            pin.style.width = '22px';
-            pin.style.height = '22px';
-            pin.style.fontSize = '9px';
-        }
-        pin.style.cursor = 'pointer';
-
-        const popupHtml = `
-            <div style="font-family:'Plus Jakarta Sans',sans-serif; min-width:170px; padding:2px;">
-                <p style="font-weight:800; font-size:12px; color:#0f172a; margin:0;">${escapeMapHtml(s.name)}</p>
-                <p style="font-size:10px; color:#64748b; margin:2px 0 8px;">${escapeMapHtml(s.sub)}</p>
-                <div style="display:flex; gap:6px;">
-                    <button type="button" onclick="window.pickStandForBooking('${s.id}','pickup')" style="flex:1; background:#16a34a; color:#fff; border:none; border-radius:8px; padding:5px 6px; font-size:10px; font-weight:800; cursor:pointer;">Pickup</button>
-                    <button type="button" onclick="window.pickStandForBooking('${s.id}','drop')" style="flex:1; background:#FFC801; color:#0f172a; border:none; border-radius:8px; padding:5px 6px; font-size:10px; font-weight:800; cursor:pointer;">Drop</button>
-                </div>
+    const popupHtmlFor = (s) => `
+        <div style="font-family:'Plus Jakarta Sans',sans-serif; min-width:170px; padding:2px;">
+            <p style="font-weight:800; font-size:12px; color:#0f172a; margin:0;">${escapeMapHtml(s.name)}</p>
+            <p style="font-size:10px; color:#64748b; margin:2px 0 8px;">${escapeMapHtml(s.sub)}</p>
+            <div style="display:flex; gap:6px;">
+                <button type="button" onclick="window.pickStandForBooking('${s.id}','pickup')" style="flex:1; background:#16a34a; color:#fff; border:none; border-radius:8px; padding:5px 6px; font-size:10px; font-weight:800; cursor:pointer;">Pickup</button>
+                <button type="button" onclick="window.pickStandForBooking('${s.id}','drop')" style="flex:1; background:#FFC801; color:#0f172a; border:none; border-radius:8px; padding:5px 6px; font-size:10px; font-weight:800; cursor:pointer;">Drop</button>
             </div>
-        `;
-        new mapboxgl.Marker({ element: pin })
-            .setLngLat([s.lng, s.lat])
-            .setPopup(new mapboxgl.Popup({ offset: 18 }).setHTML(popupHtml))
-            .addTo(map);
-    });
+        </div>
+    `;
 
-    return map;
+    if (mapState.engine === 'mapbox') {
+        mapboxgl.accessToken = mapState.token;
+        const map = new mapboxgl.Map({
+            container: el,
+            style: 'mapbox://styles/mapbox/streets-v12',
+            center,
+            zoom,
+            attributionControl: true
+        });
+        map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+        stands.forEach((s) => {
+            const pin = makePinEl(s.isOffice ? '#0f172a' : '#FFC801', s.isOffice ? '★' : '●');
+            if (!s.isOffice) {
+                pin.style.width = '22px';
+                pin.style.height = '22px';
+                pin.style.fontSize = '9px';
+            }
+            pin.style.cursor = 'pointer';
+            new mapboxgl.Marker({ element: pin })
+                .setLngLat([s.lng, s.lat])
+                .setPopup(new mapboxgl.Popup({ offset: 18 }).setHTML(popupHtmlFor(s)))
+                .addTo(map);
+        });
+        return map;
+    }
+
+    if (mapState.engine === 'leaflet') {
+        const map = window.L.map(el, { zoomControl: true }).setView([center[1], center[0]], Math.round(zoom));
+        window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        stands.forEach((s) => {
+            const icon = makeLeafletIcon(
+                s.isOffice ? '#0f172a' : '#FFC801',
+                s.isOffice ? '★' : '●',
+                s.isOffice ? 28 : 22,
+                s.isOffice ? 11 : 9
+            );
+            window.L.marker([s.lat, s.lng], { icon })
+                .bindPopup(popupHtmlFor(s))
+                .addTo(map);
+        });
+        setTimeout(() => map.invalidateSize(), 150);
+        return map;
+    }
+
+    return null;
 }
 
 function pickStandForBooking(standId, kind) {
@@ -514,7 +691,7 @@ function pickStandForBooking(standId, kind) {
 }
 
 async function syncMapFromBookingInputs() {
-    if (!mapState.token) return;
+    if (!mapState.engine) return;
     const pText = (document.getElementById('pickup-loc')?.value || '').trim();
     const dText = (document.getElementById('drop-loc')?.value || '').trim();
     const [p, d] = await Promise.all([
@@ -524,28 +701,28 @@ async function syncMapFromBookingInputs() {
     if (p) mapState.pickup = p;
     if (d) mapState.drop = d;
     if (mapState.bookingMap) {
-        mapState.bookingMap.resize();
+        resizeMapInstance(mapState.bookingMap);
         updateMarkersAndRoute();
     }
 }
 
 function refreshMapsOnPageChange(pageId) {
-    if (!mapState.token) return;
+    if (!mapState.engine) return;
     setTimeout(() => {
         if (pageId === 'home') {
             initBookingMap();
-            mapState.bookingMap?.resize();
+            resizeMapInstance(mapState.bookingMap);
         } else if (pageId === 'hyperlocal') {
             if (!mapState.standsMap) {
-                mapState.standsMap = buildStandsMap('stands-map', 'stands-map-wrap', DARJEELING_CENTER, 12.6);
+                mapState.standsMap = buildStandsMap('stands-map', 'stands-map-wrap', DARJEELING_CENTER, 13);
             } else {
-                mapState.standsMap.resize();
+                resizeMapInstance(mapState.standsMap);
             }
         } else if (pageId === 'help') {
             if (!mapState.helpMap) {
-                mapState.helpMap = buildStandsMap('help-office-map', 'help-office-map-wrap', DARJEELING_CENTER, 13.4);
+                mapState.helpMap = buildStandsMap('help-office-map', 'help-office-map-wrap', DARJEELING_CENTER, 14);
             } else {
-                mapState.helpMap.resize();
+                resizeMapInstance(mapState.helpMap);
             }
         }
     }, 180);
@@ -574,7 +751,12 @@ async function initMapbox() {
         mapState.token = '';
     }
 
-    if (!mapState.token || !window.mapboxgl) {
+    if (mapState.token && window.mapboxgl) {
+        mapState.engine = 'mapbox';
+    } else if (window.L) {
+        mapState.engine = 'leaflet';
+    } else {
+        mapState.engine = null;
         showMapPendingNotices();
         return;
     }

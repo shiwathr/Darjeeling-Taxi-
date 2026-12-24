@@ -71,6 +71,24 @@ function normalizeIndianPhone(raw) {
     return digits;
 }
 
+function normalizeUsername(raw) {
+    return String(raw ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/^@+/, '')
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 30);
+}
+
+function isValidPhotoUrl(url) {
+    if (url === '') return true;
+    if (typeof url !== 'string' || url.length > 80000) return false;
+    return /^https:\/\/.+/i.test(url)
+        || /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
 function serializeValue(val) {
     if (val && typeof val.toDate === 'function') {
         return val.toDate().toISOString();
@@ -226,6 +244,8 @@ function toPublicDriverProfile(d, statsMap, { includeWhatsApp = false } = {}) {
     const profile = {
         id: d.id,
         name: d.name || '',
+        username: d.username || '',
+        photoUrl: d.photoUrl || '',
         vehicleType: d.vehicleType || '',
         model: d.model || '',
         exp: d.exp || '',
@@ -319,18 +339,30 @@ app.get('/api/drivers', async (_req, res) => {
 
 app.get('/api/drivers/:id', async (req, res) => {
     try {
-        const driverId = cleanStr(req.params.id, 128);
-        const [driverSnap, tripsSnap, reviewsSnap, settings] = await Promise.all([
-            adminDb.collection('drivers').doc(driverId).get(),
-            adminDb.collection('trips').where('assignedDriverId', '==', driverId).where('status', '==', 'completed').get(),
-            adminDb.collection('reviews').where('driverId', '==', driverId).get(),
-            getDispatchSettings()
-        ]);
+        const rawParam = cleanStr(req.params.id, 128);
+        let driverSnap = await adminDb.collection('drivers').doc(rawParam).get();
+        if (!driverSnap.exists) {
+            const handle = normalizeUsername(rawParam);
+            if (handle.length >= 3) {
+                const byHandle = await adminDb.collection('drivers')
+                    .where('username', '==', handle)
+                    .where('verificationStatus', '==', 'verified')
+                    .limit(1)
+                    .get();
+                if (!byHandle.empty) driverSnap = byHandle.docs[0];
+            }
+        }
         if (!driverSnap.exists) return res.status(404).json({ error: 'Driver not found' });
         const rawDriver = serializeDoc(driverSnap);
         if (rawDriver.verificationStatus !== 'verified') {
             return res.status(404).json({ error: 'Driver profile is not public yet' });
         }
+        const driverId = driverSnap.id;
+        const [tripsSnap, reviewsSnap, settings] = await Promise.all([
+            adminDb.collection('trips').where('assignedDriverId', '==', driverId).where('status', '==', 'completed').get(),
+            adminDb.collection('reviews').where('driverId', '==', driverId).get(),
+            getDispatchSettings()
+        ]);
         const includeWhatsApp = settings.bookingWhatsAppMode === 'driver';
         const reviews = reviewsSnap.docs
             .map(serializeDoc)
@@ -394,25 +426,310 @@ app.post('/api/drivers/:id/reviews', reviewRateLimit, async (req, res) => {
     }
 });
 
-// --- Authenticated Driver Summary API ---
+// --- Authenticated Driver Summary & Vara APIs ---
+async function requireVerifiedDriverAccount(uid) {
+    const snap = await adminDb.collection('drivers').doc(uid).get();
+    if (!snap.exists) {
+        const err = new Error('Complete your driver registration first.');
+        err.statusCode = 403;
+        throw err;
+    }
+    const data = snap.data();
+    if (data.verificationStatus !== 'verified') {
+        const err = new Error('Only verified drivers can access the Vara board.');
+        err.statusCode = 403;
+        throw err;
+    }
+    return { id: snap.id, ...data };
+}
+
 app.get('/api/driver/summary', requireAuthenticatedUser, async (req, res) => {
     try {
         const uid = req.user.uid;
-        const [tripsSnap, reviewsSnap] = await Promise.all([
-            adminDb.collection('trips').where('assignedDriverId', '==', uid).where('status', '==', 'completed').get(),
+        const [allTripsSnap, reviewsSnap] = await Promise.all([
+            adminDb.collection('trips').where('assignedDriverId', '==', uid).get(),
             adminDb.collection('reviews').where('driverId', '==', uid).get()
         ]);
+        const myTrips = allTripsSnap.docs.map(serializeDoc);
+        const completedTrips = myTrips.filter((t) => t.status === 'completed');
+        const activeTrips = myTrips.filter((t) => ['assigned', 'accepted', 'in_progress'].includes(t.status)).length;
+        const totalEarnings = completedTrips.reduce((sum, t) => sum + (Number(t.fare) || 0), 0);
+
         const reviews = reviewsSnap.docs
             .map(serializeDoc)
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        const tripsCompleted = tripsSnap.size;
+        const tripsCompleted = completedTrips.length;
         const reviewCount = reviews.length;
         const avgRating = reviewCount > 0
             ? Math.round((reviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) / reviewCount) * 10) / 10
             : 0;
-        return res.json({ tripsCompleted, reviewCount, avgRating, reviews });
+        return res.json({ tripsCompleted, activeTrips, totalEarnings, reviewCount, avgRating, reviews });
     } catch (err) {
         return sendError(res, err, 'Could not load driver summary');
+    }
+});
+
+app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const uid = req.user.uid;
+        const drvSnap = await adminDb.collection('drivers').doc(uid).get();
+        const isVerified = drvSnap.exists && drvSnap.data()?.verificationStatus === 'verified';
+        if (!isVerified) {
+            return res.json({ verified: false, availableVara: [], myOfferedVara: [] });
+        }
+
+        const [openTripsSnap, openVaraSnap, myVaraSnap] = await Promise.all([
+            adminDb.collection('trips').where('status', '==', 'open').get(),
+            adminDb.collection('vara').where('status', '==', 'open').get(),
+            adminDb.collection('vara').where('offeredByDriverId', '==', uid).get()
+        ]);
+
+        const openDispatch = openTripsSnap.docs
+            .map(serializeDoc)
+            .filter((t) => !t.assignedDriverId)
+            .map((t) => ({
+                id: t.id,
+                source: 'trip',
+                pickup: t.pickup || '',
+                drop: t.drop || '',
+                tripDate: t.tripDate || '',
+                tripTime: t.tripTime || '',
+                vehicleType: t.vehicleType || 'Any Cab',
+                fare: Number(t.fare || 0),
+                notes: t.notes || '',
+                offeredByName: 'Official Dispatch',
+                isMine: false,
+                createdAt: t.createdAt || ''
+            }));
+
+        const openDriverVara = openVaraSnap.docs
+            .map(serializeDoc)
+            .map((v) => ({
+                id: v.id,
+                source: 'vara',
+                pickup: v.pickup || '',
+                drop: v.drop || '',
+                tripDate: v.tripDate || '',
+                tripTime: v.tripTime || '',
+                vehicleType: v.vehicleType || 'Any Cab',
+                fare: Number(v.fare || 0),
+                notes: v.notes || '',
+                offeredByName: v.offeredByDriverName || 'Partner Driver',
+                isMine: v.offeredByDriverId === uid,
+                createdAt: v.createdAt || ''
+            }));
+
+        const availableVara = [...openDispatch, ...openDriverVara]
+            .sort((a, b) => `${a.tripDate} ${a.tripTime}`.localeCompare(`${b.tripDate} ${b.tripTime}`));
+
+        const myOfferedVara = myVaraSnap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+        return res.json({ verified: true, availableVara, myOfferedVara });
+    } catch (err) {
+        return sendError(res, err, 'Could not load Vara board');
+    }
+});
+
+app.post('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const driver = await requireVerifiedDriverAccount(req.user.uid);
+        const pickup = cleanStr(req.body?.pickup, 120);
+        const drop = cleanStr(req.body?.drop, 120);
+        const tripDate = cleanStr(req.body?.tripDate, 10);
+        const tripTime = cleanStr(req.body?.tripTime, 5);
+        const vehicleType = cleanStr(req.body?.vehicleType || 'Any Cab', 60);
+        const fare = Number(req.body?.fare || 0);
+        const notes = cleanStr(req.body?.notes, 300);
+
+        if (pickup.length < 2 || drop.length < 2) {
+            return res.status(400).json({ error: 'Pickup and drop need at least 2 characters.' });
+        }
+        if (!/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(tripDate)) {
+            return res.status(400).json({ error: 'Enter a valid date (YYYY-MM-DD).' });
+        }
+        if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(tripTime)) {
+            return res.status(400).json({ error: 'Enter a valid time (HH:MM).' });
+        }
+        if (!Number.isFinite(fare) || fare < 0 || fare > 500000) {
+            return res.status(400).json({ error: 'Enter a valid fare amount (0–500000).' });
+        }
+
+        const ref = await adminDb.collection('vara').add({
+            pickup,
+            drop,
+            tripDate,
+            tripTime,
+            vehicleType,
+            fare,
+            notes,
+            status: 'open',
+            offeredByDriverId: driver.id,
+            offeredByDriverName: cleanStr(driver.name, 80),
+            claimedByDriverId: '',
+            claimedByDriverName: '',
+            tripId: '',
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+
+        await logActivity({
+            type: 'vara',
+            action: 'offered',
+            summary: `${driver.name} offered extra vara: ${pickup} → ${drop} (${tripDate} ${tripTime}, ₹${fare})`,
+            actorEmail: req.user.email,
+            entityId: ref.id
+        });
+
+        const saved = await ref.get();
+        return res.status(201).json({ vara: serializeDoc(saved) });
+    } catch (err) {
+        return sendError(res, err, 'Could not post extra vara');
+    }
+});
+
+app.post('/api/driver/vara/:source/:id/claim', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const driver = await requireVerifiedDriverAccount(req.user.uid);
+        const source = cleanStr(req.params.source, 20);
+        const itemId = cleanStr(req.params.id, 128);
+        if (source !== 'trip' && source !== 'vara') {
+            return res.status(400).json({ error: 'Invalid vara source' });
+        }
+
+        const normPhone = normalizeIndianPhone(driver.phone);
+        if (!/^[6-9]\d{9}$/.test(normPhone)) {
+            return res.status(400).json({ error: 'Update a valid 10-digit phone in your profile first.' });
+        }
+
+        const assignment = {
+            assignedDriverId: driver.id,
+            assignedDriverName: cleanStr(driver.name, 80),
+            assignedDriverPlate: cleanStr(driver.plate, 20),
+            assignedDriverPhone: normPhone
+        };
+
+        if (source === 'trip') {
+            const tripRef = adminDb.collection('trips').doc(itemId);
+            const claimedTrip = await adminDb.runTransaction(async (tx) => {
+                const snap = await tx.get(tripRef);
+                if (!snap.exists) {
+                    const e = new Error('Trip not found');
+                    e.statusCode = 404;
+                    throw e;
+                }
+                const t = snap.data();
+                if (t.status !== 'open' || t.assignedDriverId) {
+                    const e = new Error('This vara was already claimed by another driver.');
+                    e.statusCode = 409;
+                    throw e;
+                }
+                tx.update(tripRef, {
+                    ...assignment,
+                    status: 'assigned',
+                    updatedAt: FieldValue.serverTimestamp()
+                });
+                return t;
+            });
+
+            await logActivity({
+                type: 'vara',
+                action: 'claimed',
+                summary: `${driver.name} claimed dispatch vara: ${claimedTrip.pickup} → ${claimedTrip.drop} (${claimedTrip.tripDate})`,
+                actorEmail: req.user.email,
+                entityId: itemId
+            });
+
+            return res.json({ claimed: true, tripId: itemId });
+        }
+
+        // source === 'vara'
+        const varaRef = adminDb.collection('vara').doc(itemId);
+        const newTripRef = adminDb.collection('trips').doc();
+        const claimedVara = await adminDb.runTransaction(async (tx) => {
+            const snap = await tx.get(varaRef);
+            if (!snap.exists) {
+                const e = new Error('Vara offer not found');
+                e.statusCode = 404;
+                throw e;
+            }
+            const v = snap.data();
+            if (v.status !== 'open') {
+                const e = new Error('This vara was already claimed or cancelled.');
+                e.statusCode = 409;
+                throw e;
+            }
+            if (v.offeredByDriverId === driver.id) {
+                const e = new Error('You cannot claim your own vara offer.');
+                e.statusCode = 400;
+                throw e;
+            }
+            tx.set(newTripRef, {
+                customerName: cleanStr(`Vara via ${v.offeredByDriverName || 'Partner'}`, 80),
+                customerPhone: '',
+                pickup: cleanStr(v.pickup, 120),
+                drop: cleanStr(v.drop, 120),
+                tripDate: cleanStr(v.tripDate, 10),
+                tripTime: cleanStr(v.tripTime, 5),
+                vehicleType: cleanStr(v.vehicleType || 'Any Cab', 60),
+                fare: Number(v.fare || 0),
+                notes: cleanStr(v.notes || `Shared vara from ${v.offeredByDriverName || 'driver'}`, 400),
+                status: 'assigned',
+                ...assignment,
+                createdBy: cleanStr(v.offeredByDriverId, 128),
+                createdAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp()
+            });
+            tx.update(varaRef, {
+                status: 'claimed',
+                claimedByDriverId: driver.id,
+                claimedByDriverName: cleanStr(driver.name, 80),
+                tripId: newTripRef.id,
+                updatedAt: FieldValue.serverTimestamp()
+            });
+            return v;
+        });
+
+        await logActivity({
+            type: 'vara',
+            action: 'claimed',
+            summary: `${driver.name} claimed vara from ${claimedVara.offeredByDriverName}: ${claimedVara.pickup} → ${claimedVara.drop}`,
+            actorEmail: req.user.email,
+            entityId: newTripRef.id
+        });
+
+        return res.json({ claimed: true, tripId: newTripRef.id });
+    } catch (err) {
+        return sendError(res, err, 'Could not claim vara');
+    }
+});
+
+app.delete('/api/driver/vara/:id', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const driver = await requireVerifiedDriverAccount(req.user.uid);
+        const varaId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('vara').doc(varaId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Vara offer not found' });
+        const v = snap.data();
+        if (v.offeredByDriverId !== driver.id) {
+            return res.status(403).json({ error: 'You can only cancel your own vara offers.' });
+        }
+        if (v.status !== 'open') {
+            return res.status(409).json({ error: 'Only open vara offers can be cancelled.' });
+        }
+        await ref.delete();
+        await logActivity({
+            type: 'vara',
+            action: 'cancelled',
+            summary: `${driver.name} cancelled open vara: ${v.pickup} → ${v.drop}`,
+            actorEmail: req.user.email,
+            entityId: varaId
+        });
+        return res.json({ deleted: true, id: varaId });
+    } catch (err) {
+        return sendError(res, err, 'Could not cancel vara offer');
     }
 });
 
@@ -692,6 +1009,29 @@ app.patch('/api/admin/drivers/:id', requireSuperAdmin, async (req, res) => {
         if (req.body.adminNote !== undefined) updates.adminNote = cleanStr(req.body.adminNote, 300);
         if (req.body.bio !== undefined) updates.bio = cleanStr(req.body.bio, 300);
         if (req.body.languages !== undefined) updates.languages = cleanStr(req.body.languages, 120);
+        if (req.body.username !== undefined) {
+            const rawU = String(req.body.username ?? '').trim();
+            if (rawU === '') {
+                updates.username = '';
+            } else {
+                const u = normalizeUsername(rawU);
+                if (!/^[a-z0-9_]{3,30}$/.test(u)) {
+                    return res.status(400).json({ error: 'Username must be 3–30 chars (lowercase letters, numbers, _)' });
+                }
+                const conflict = await adminDb.collection('drivers').where('username', '==', u).limit(2).get();
+                if (conflict.docs.some((docItem) => docItem.id !== driverId)) {
+                    return res.status(409).json({ error: `Username @${u} is already taken` });
+                }
+                updates.username = u;
+            }
+        }
+        if (req.body.photoUrl !== undefined) {
+            const photoUrl = String(req.body.photoUrl ?? '').trim();
+            if (!isValidPhotoUrl(photoUrl)) {
+                return res.status(400).json({ error: 'Invalid profile photo format or size' });
+            }
+            updates.photoUrl = photoUrl;
+        }
 
         await ref.update(updates);
 

@@ -124,6 +124,19 @@ service cloud.firestore {
         && status in ['pending', 'verified', 'rejected'];
     }
 
+    function isValidUsername(u) {
+      return u is string
+        && (u == '' || (u.size() >= 3 && u.size() <= 30 && u.matches("^[a-z0-9_]{3,30}$")));
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string
+        && url.size() <= 80000
+        && (url == ''
+          || url.matches("^https://.*")
+          || url.matches("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$"));
+    }
+
     function isValidDriver(data) {
       return data.keys().hasAll([
           'ownerId', 'email', 'name', 'phone', 'vehicleType', 'plate',
@@ -134,7 +147,7 @@ service cloud.firestore {
           'ownerId', 'email', 'name', 'phone', 'vehicleType', 'plate',
           'exp', 'model', 'license', 'base', 'services',
           'verificationStatus', 'adminNote', 'bio', 'languages',
-          'createdAt', 'updatedAt'
+          'username', 'photoUrl', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isValidEmail(data.email)
@@ -151,6 +164,8 @@ service cloud.firestore {
         && data.adminNote is string && data.adminNote.size() <= 300
         && data.get('bio', '') is string && data.get('bio', '').size() <= 300
         && data.get('languages', '') is string && data.get('languages', '').size() <= 120
+        && isValidUsername(data.get('username', ''))
+        && isValidPhotoUrl(data.get('photoUrl', ''))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -283,6 +298,16 @@ service cloud.firestore {
 
     match /settings/{settingId} {
       allow get, list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /vara/{varaId} {
+      allow get, list: if isAdmin()
+        || (isVerifiedDriver() && (
+          resource.data.status == 'open'
+          || resource.data.offeredByDriverId == request.auth.uid
+          || resource.data.claimedByDriverId == request.auth.uid
+        ));
       allow write: if false;
     }
 
