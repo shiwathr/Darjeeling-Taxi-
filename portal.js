@@ -2240,57 +2240,74 @@ function buildYouTubeEmbedSrc(videoId, muted) {
 }
 
 function applyHeroMedia() {
-    const customWrap = document.getElementById('hero-custom-media');
-    const customImg = document.getElementById('hero-custom-image');
-    const ytWrap = document.getElementById('hero-youtube-wrap');
-    const ytIframe = document.getElementById('hero-youtube-iframe');
-    const defaultSlides = document.getElementById('hero-default-slides');
-    if (!customWrap || !defaultSlides) return;
-
     const media = state.settings?.heroMedia || { type: 'default', url: '', youtubeId: '' };
-    if (media.type === 'image' && media.url) {
-        defaultSlides.classList.add('hidden');
-        customWrap.classList.remove('hidden');
-        if (ytWrap) ytWrap.classList.add('hidden');
-        if (ytIframe) ytIframe.removeAttribute('src');
-        if (customImg) {
-            customImg.style.backgroundImage = `url('${media.url.replace(/'/g, '%27')}')`;
-            customImg.classList.remove('hidden');
+
+    const targets = [
+        {
+            wrap: document.getElementById('hero-custom-media'),
+            img: document.getElementById('hero-custom-image'),
+            ytWrap: document.getElementById('hero-youtube-wrap'),
+            ytIframe: document.getElementById('hero-youtube-iframe'),
+            defaultSlides: document.getElementById('hero-default-slides')
+        },
+        {
+            wrap: document.getElementById('driver-hero-media-card'),
+            img: document.getElementById('driver-hero-custom-image'),
+            ytWrap: document.getElementById('driver-hero-youtube-wrap'),
+            ytIframe: document.getElementById('driver-hero-youtube-iframe'),
+            defaultSlides: null
         }
-    } else if (media.type === 'youtube' && media.youtubeId) {
-        defaultSlides.classList.add('hidden');
-        customWrap.classList.remove('hidden');
-        if (customImg) {
-            customImg.classList.add('hidden');
-            customImg.style.backgroundImage = '';
-        }
-        if (ytWrap) ytWrap.classList.remove('hidden');
-        if (ytIframe) {
-            const targetSrc = buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted);
-            if (ytIframe.getAttribute('src') !== targetSrc) {
-                ytIframe.setAttribute('src', targetSrc);
+    ];
+
+    targets.forEach(({ wrap, img, ytWrap, ytIframe, defaultSlides }) => {
+        if (!wrap) return;
+        if (media.type === 'image' && media.url) {
+            if (defaultSlides) defaultSlides.classList.add('hidden');
+            wrap.classList.remove('hidden');
+            if (ytWrap) ytWrap.classList.add('hidden');
+            if (ytIframe) ytIframe.removeAttribute('src');
+            if (img) {
+                img.style.backgroundImage = `url('${media.url.replace(/'/g, '%27')}')`;
+                img.classList.remove('hidden');
             }
+        } else if (media.type === 'youtube' && media.youtubeId) {
+            if (defaultSlides) defaultSlides.classList.add('hidden');
+            wrap.classList.remove('hidden');
+            if (img) {
+                img.classList.add('hidden');
+                img.style.backgroundImage = '';
+            }
+            if (ytWrap) ytWrap.classList.remove('hidden');
+            if (ytIframe) {
+                const targetSrc = buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted);
+                if (ytIframe.getAttribute('src') !== targetSrc) {
+                    ytIframe.setAttribute('src', targetSrc);
+                }
+            }
+        } else {
+            wrap.classList.add('hidden');
+            if (img) {
+                img.classList.add('hidden');
+                img.style.backgroundImage = '';
+            }
+            if (ytWrap) ytWrap.classList.add('hidden');
+            if (ytIframe) ytIframe.removeAttribute('src');
+            if (defaultSlides) defaultSlides.classList.remove('hidden');
         }
-        updateHeroMuteButtonUI();
-    } else {
-        customWrap.classList.add('hidden');
-        if (customImg) {
-            customImg.classList.add('hidden');
-            customImg.style.backgroundImage = '';
-        }
-        if (ytWrap) ytWrap.classList.add('hidden');
-        if (ytIframe) ytIframe.removeAttribute('src');
-        defaultSlides.classList.remove('hidden');
-    }
+    });
+
+    updateHeroMuteButtonUI();
     refreshIcons();
 }
 
 function updateHeroMuteButtonUI() {
-    const btn = document.getElementById('hero-yt-mute-btn');
-    if (!btn) return;
-    btn.innerHTML = state.heroYouTubeMuted
+    const html = state.heroYouTubeMuted
         ? `<i data-lucide="volume-x" class="w-3.5 h-3.5 text-yellow-brand"></i><span>Unmute</span>`
         : `<i data-lucide="volume-2" class="w-3.5 h-3.5 text-yellow-brand"></i><span>Mute</span>`;
+    ['hero-yt-mute-btn', 'driver-hero-yt-mute-btn'].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.innerHTML = html;
+    });
     refreshIcons();
 }
 
@@ -2298,10 +2315,11 @@ function toggleHeroYouTubeMute() {
     const media = state.settings?.heroMedia;
     if (!media || media.type !== 'youtube' || !media.youtubeId) return;
     state.heroYouTubeMuted = !state.heroYouTubeMuted;
-    const ytIframe = document.getElementById('hero-youtube-iframe');
-    if (ytIframe) {
-        ytIframe.setAttribute('src', buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted));
-    }
+    const targetSrc = buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted);
+    ['hero-youtube-iframe', 'driver-hero-youtube-iframe'].forEach((id) => {
+        const ytIframe = document.getElementById(id);
+        if (ytIframe) ytIframe.setAttribute('src', targetSrc);
+    });
     updateHeroMuteButtonUI();
 }
 

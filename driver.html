@@ -106,6 +106,25 @@
     <!-- Main Driver App Viewport -->
     <main class="flex-1 w-full max-w-md mx-auto px-4 pt-5 text-left">
         <div id="page-driver">
+            <!-- Super Admin Header Media (Image / YouTube Embed) -->
+            <div id="driver-hero-media-card" class="hidden relative h-52 rounded-[2.5rem] overflow-hidden card-shadow mb-5 bg-slate-900">
+                <div id="driver-hero-custom-image" class="hidden absolute inset-0 bg-cover bg-center"></div>
+                <div id="driver-hero-youtube-wrap" class="hidden absolute inset-0 overflow-hidden bg-black">
+                    <iframe id="driver-hero-youtube-iframe" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[180%] h-[180%] min-w-full min-h-full pointer-events-none border-0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Darjeeling Taxi Driver Header Video"></iframe>
+                    <button type="button" id="driver-hero-yt-mute-btn" onclick="toggleHeroYouTubeMute()" aria-label="Toggle video sound" class="absolute top-4 right-4 z-20 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 border border-white/15 tap-scale">
+                        <i data-lucide="volume-x" class="w-3.5 h-3.5 text-yellow-brand"></i>
+                        <span>Unmute</span>
+                    </button>
+                </div>
+                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent pointer-events-none"></div>
+                <div class="relative z-10 h-full flex flex-col justify-end p-6 text-left pointer-events-none">
+                    <div class="inline-flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-3 py-1 rounded-full text-[9px] font-black text-yellow-brand uppercase tracking-wider w-fit mb-2">
+                        <i data-lucide="sparkles" class="w-3 h-3"></i> Darjeeling Taxi
+                    </div>
+                    <h2 class="text-white text-xl font-extrabold leading-tight">Partner Driver <span class="text-yellow-brand">Network</span></h2>
+                </div>
+            </div>
+
             <!-- Partner Banner (shown when signed out) -->
             <div id="driver-guest-banner" class="bg-slate-900 text-white rounded-[2.5rem] p-7 card-shadow mb-5 relative overflow-hidden">
                 <div class="absolute -right-10 -top-10 w-36 h-36 bg-yellow-brand/15 rounded-full pointer-events-none"></div>
