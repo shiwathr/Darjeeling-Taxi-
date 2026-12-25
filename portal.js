@@ -81,7 +81,13 @@ const state = {
     allReviews: [],
     allActivities: [],
     adminStats: {},
-    settings: { bookingWhatsAppMode: 'company', companyWhatsApp: WHATSAPP_NUMBER },
+    settings: {
+        bookingWhatsAppMode: 'company',
+        companyWhatsApp: WHATSAPP_NUMBER,
+        heroMedia: { type: 'default', url: '', youtubeId: '' }
+    },
+    adminHeroDraftType: 'default',
+    heroYouTubeMuted: true,
     adminTab: 'bookings',
     bookingFilter: 'all',
     driverFilter: 'all',
@@ -424,11 +430,14 @@ async function loadPublicDrivers() {
         state.publicDrivers = data.drivers || [];
         state.settings = {
             bookingWhatsAppMode: data.bookingWhatsAppMode === 'driver' ? 'driver' : 'company',
-            companyWhatsApp: data.companyWhatsApp || WHATSAPP_NUMBER
+            companyWhatsApp: data.companyWhatsApp || WHATSAPP_NUMBER,
+            heroMedia: data.heroMedia || { type: 'default', url: '', youtubeId: '' }
         };
+        applyHeroMedia();
         updateHomeDriversSubtitle();
         renderHomePreferredDriverSelect();
         renderAdminWhatsAppToggle();
+        renderAdminHeroMediaControls();
         renderHyperlocalDriversList();
         if (listEl) renderPublicDriversList();
     } catch (err) {
@@ -1778,8 +1787,11 @@ async function refreshAdminOverview() {
             if (data.settings && (data.settings.bookingWhatsAppMode === 'driver' || data.settings.bookingWhatsAppMode === 'company')) {
                 state.settings = {
                     bookingWhatsAppMode: data.settings.bookingWhatsAppMode,
-                    companyWhatsApp: data.settings.companyWhatsApp || WHATSAPP_NUMBER
+                    companyWhatsApp: data.settings.companyWhatsApp || WHATSAPP_NUMBER,
+                    heroMedia: data.settings.heroMedia || { type: 'default', url: '', youtubeId: '' }
                 };
+                applyHeroMedia();
+                renderAdminHeroMediaControls();
             }
             state.allDrivers = data.drivers || [];
             state.allTrips = data.trips || [];
@@ -2182,7 +2194,8 @@ async function setBookingWhatsAppMode(mode) {
         });
         state.settings = {
             bookingWhatsAppMode: res.bookingWhatsAppMode === 'driver' ? 'driver' : 'company',
-            companyWhatsApp: res.companyWhatsApp || WHATSAPP_NUMBER
+            companyWhatsApp: res.companyWhatsApp || WHATSAPP_NUMBER,
+            heroMedia: res.heroMedia || state.settings?.heroMedia || { type: 'default', url: '', youtubeId: '' }
         };
         notify(
             state.settings.bookingWhatsAppMode === 'driver'
@@ -2194,6 +2207,245 @@ async function setBookingWhatsAppMode(mode) {
         state.settings = { ...state.settings, bookingWhatsAppMode: prevMode };
         renderAdminWhatsAppToggle();
     }
+}
+
+function extractYouTubeId(input) {
+    const raw = String(input || '').trim();
+    if (!raw) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+    try {
+        const parsed = new URL(raw);
+        const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+        if (host === 'youtu.be') {
+            const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+            return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+        }
+        if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
+            const v = parsed.searchParams.get('v');
+            if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+            const parts = parsed.pathname.split('/').filter(Boolean);
+            if (parts.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(parts[0])) {
+                return /^[A-Za-z0-9_-]{11}$/.test(parts[1]) ? parts[1] : '';
+            }
+        }
+    } catch {
+        return '';
+    }
+    return '';
+}
+
+function buildYouTubeEmbedSrc(videoId, muted) {
+    const id = encodeURIComponent(videoId);
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=${muted ? 1 : 0}&loop=1&playlist=${id}&controls=0&playsinline=1&rel=0&modestbranding=1`;
+}
+
+function applyHeroMedia() {
+    const customWrap = document.getElementById('hero-custom-media');
+    const customImg = document.getElementById('hero-custom-image');
+    const ytWrap = document.getElementById('hero-youtube-wrap');
+    const ytIframe = document.getElementById('hero-youtube-iframe');
+    const defaultSlides = document.getElementById('hero-default-slides');
+    if (!customWrap || !defaultSlides) return;
+
+    const media = state.settings?.heroMedia || { type: 'default', url: '', youtubeId: '' };
+    if (media.type === 'image' && media.url) {
+        defaultSlides.classList.add('hidden');
+        customWrap.classList.remove('hidden');
+        if (ytWrap) ytWrap.classList.add('hidden');
+        if (ytIframe) ytIframe.removeAttribute('src');
+        if (customImg) {
+            customImg.style.backgroundImage = `url('${media.url.replace(/'/g, '%27')}')`;
+            customImg.classList.remove('hidden');
+        }
+    } else if (media.type === 'youtube' && media.youtubeId) {
+        defaultSlides.classList.add('hidden');
+        customWrap.classList.remove('hidden');
+        if (customImg) {
+            customImg.classList.add('hidden');
+            customImg.style.backgroundImage = '';
+        }
+        if (ytWrap) ytWrap.classList.remove('hidden');
+        if (ytIframe) {
+            const targetSrc = buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted);
+            if (ytIframe.getAttribute('src') !== targetSrc) {
+                ytIframe.setAttribute('src', targetSrc);
+            }
+        }
+        updateHeroMuteButtonUI();
+    } else {
+        customWrap.classList.add('hidden');
+        if (customImg) {
+            customImg.classList.add('hidden');
+            customImg.style.backgroundImage = '';
+        }
+        if (ytWrap) ytWrap.classList.add('hidden');
+        if (ytIframe) ytIframe.removeAttribute('src');
+        defaultSlides.classList.remove('hidden');
+    }
+    refreshIcons();
+}
+
+function updateHeroMuteButtonUI() {
+    const btn = document.getElementById('hero-yt-mute-btn');
+    if (!btn) return;
+    btn.innerHTML = state.heroYouTubeMuted
+        ? `<i data-lucide="volume-x" class="w-3.5 h-3.5 text-yellow-brand"></i><span>Unmute</span>`
+        : `<i data-lucide="volume-2" class="w-3.5 h-3.5 text-yellow-brand"></i><span>Mute</span>`;
+    refreshIcons();
+}
+
+function toggleHeroYouTubeMute() {
+    const media = state.settings?.heroMedia;
+    if (!media || media.type !== 'youtube' || !media.youtubeId) return;
+    state.heroYouTubeMuted = !state.heroYouTubeMuted;
+    const ytIframe = document.getElementById('hero-youtube-iframe');
+    if (ytIframe) {
+        ytIframe.setAttribute('src', buildYouTubeEmbedSrc(media.youtubeId, state.heroYouTubeMuted));
+    }
+    updateHeroMuteButtonUI();
+}
+
+function renderAdminHeroMediaControls() {
+    const badge = document.getElementById('hero-media-badge');
+    const caption = document.getElementById('hero-media-caption');
+    const urlInput = document.getElementById('admin-hero-media-url');
+    const media = state.settings?.heroMedia || { type: 'default', url: '', youtubeId: '' };
+
+    if (badge) {
+        badge.textContent = media.type === 'youtube' ? 'YouTube' : (media.type === 'image' ? 'Image' : 'Default');
+        badge.className = `shrink-0 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
+            media.type === 'youtube'
+                ? 'bg-red-600 text-white'
+                : (media.type === 'image' ? 'bg-blue-600 text-white' : 'bg-slate-900 text-yellow-brand')
+        }`;
+    }
+    if (caption) {
+        caption.textContent = media.type === 'youtube'
+            ? `Embedded YouTube video (${media.youtubeId})`
+            : (media.type === 'image'
+                ? `Custom banner image`
+                : 'Using default 3-slide photo carousel');
+    }
+    if (urlInput && document.activeElement !== urlInput) {
+        urlInput.value = media.url || '';
+    }
+    selectAdminHeroMediaType(media.type || 'default', { preserveUrl: true });
+}
+
+function selectAdminHeroMediaType(type, { preserveUrl = false } = {}) {
+    state.adminHeroDraftType = ['default', 'image', 'youtube'].includes(type) ? type : 'default';
+    ['default', 'image', 'youtube'].forEach((t) => {
+        const btn = document.getElementById(`hero-type-${t}-btn`);
+        if (!btn) return;
+        const active = state.adminHeroDraftType === t;
+        btn.className = `py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition ${
+            active ? 'bg-slate-900 text-yellow-brand shadow-sm' : 'bg-slate-100 text-slate-600'
+        }`;
+    });
+
+    const urlWrap = document.getElementById('admin-hero-url-wrap');
+    const urlLabel = document.getElementById('admin-hero-url-label');
+    const urlInput = document.getElementById('admin-hero-media-url');
+    const urlHint = document.getElementById('admin-hero-url-hint');
+    if (urlWrap) urlWrap.classList.toggle('hidden', state.adminHeroDraftType === 'default');
+    if (urlLabel) {
+        urlLabel.textContent = state.adminHeroDraftType === 'youtube'
+            ? 'YouTube Video Link or ID'
+            : 'Header Image URL (https://...)';
+    }
+    if (urlInput) {
+        urlInput.placeholder = state.adminHeroDraftType === 'youtube'
+            ? 'https://www.youtube.com/watch?v=... or https://youtu.be/...'
+            : 'https://example.com/darjeeling-taxi-banner.jpg';
+        if (!preserveUrl && state.adminHeroDraftType === 'default') {
+            urlInput.value = '';
+        }
+    }
+    if (urlHint) {
+        urlHint.textContent = state.adminHeroDraftType === 'youtube'
+            ? 'Supports youtube.com/watch, youtu.be, Shorts, or 11-character video ID. Plays muted & looped.'
+            : 'Paste any direct HTTPS image link (Google Drive lh3, Unsplash, CDN, etc.).';
+    }
+    updateAdminHeroPreview();
+}
+
+function updateAdminHeroPreview() {
+    const preview = document.getElementById('admin-hero-preview');
+    const urlInput = document.getElementById('admin-hero-media-url');
+    if (!preview || !urlInput) return;
+
+    const val = urlInput.value.trim();
+    if (state.adminHeroDraftType === 'image' && /^https?:\/\//i.test(val)) {
+        preview.classList.remove('hidden');
+        preview.innerHTML = `<img src="${escHtml(val)}" alt="Header image preview" class="w-full h-full object-cover" onerror="this.parentElement.classList.add('hidden')" />`;
+    } else if (state.adminHeroDraftType === 'youtube') {
+        const ytId = extractYouTubeId(val);
+        if (ytId) {
+            preview.classList.remove('hidden');
+            preview.innerHTML = `
+                <img src="https://img.youtube.com/vi/${escHtml(ytId)}/hqdefault.jpg" alt="YouTube preview" class="w-full h-full object-cover opacity-80" />
+                <div class="absolute inset-0 flex items-center justify-center bg-black/30">
+                    <span class="px-3 py-1 rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-wider">YouTube: ${escHtml(ytId)}</span>
+                </div>
+            `;
+        } else {
+            preview.classList.add('hidden');
+            preview.innerHTML = '';
+        }
+    } else {
+        preview.classList.add('hidden');
+        preview.innerHTML = '';
+    }
+}
+
+async function saveAdminHeroMedia() {
+    const type = state.adminHeroDraftType || 'default';
+    const urlInput = document.getElementById('admin-hero-media-url');
+    const url = urlInput ? urlInput.value.trim() : '';
+
+    if (type === 'image' && !/^https?:\/\//i.test(url)) {
+        notify('Please enter a valid http/https image URL.', 'error');
+        return;
+    }
+    let youtubeId = '';
+    if (type === 'youtube') {
+        youtubeId = extractYouTubeId(url);
+        if (!youtubeId) {
+            notify('Please enter a valid YouTube link or 11-character video ID.', 'error');
+            return;
+        }
+    }
+
+    try {
+        const res = await authApi('/api/admin/settings', {
+            method: 'PATCH',
+            body: {
+                heroMedia: type === 'default'
+                    ? { type: 'default', url: '', youtubeId: '' }
+                    : { type, url, youtubeId }
+            }
+        });
+        state.settings = {
+            bookingWhatsAppMode: res.bookingWhatsAppMode === 'driver' ? 'driver' : 'company',
+            companyWhatsApp: res.companyWhatsApp || WHATSAPP_NUMBER,
+            heroMedia: res.heroMedia || { type: 'default', url: '', youtubeId: '' }
+        };
+        applyHeroMedia();
+        renderAdminHeroMediaControls();
+        notify(
+            type === 'youtube'
+                ? 'Header updated to YouTube video!'
+                : (type === 'image' ? 'Header updated to custom image!' : 'Header reset to default carousel!')
+        );
+        await refreshAdminOverview();
+    } catch {
+        // authApi already toasted error
+    }
+}
+
+async function resetAdminHeroMedia() {
+    selectAdminHeroMediaType('default');
+    await saveAdminHeroMedia();
 }
 
 // --- EXPOSE HANDLERS ---
@@ -2215,6 +2467,11 @@ window.openDriverProfile = openDriverProfile;
 window.resolveHomeBookingWhatsApp = resolveHomeBookingWhatsApp;
 window.switchAdminTab = switchAdminTab;
 window.setBookingWhatsAppMode = setBookingWhatsAppMode;
+window.selectAdminHeroMediaType = selectAdminHeroMediaType;
+window.updateAdminHeroPreview = updateAdminHeroPreview;
+window.saveAdminHeroMedia = saveAdminHeroMedia;
+window.resetAdminHeroMedia = resetAdminHeroMedia;
+window.toggleHeroYouTubeMute = toggleHeroYouTubeMute;
 window.setBookingFilter = setBookingFilter;
 window.setDriverFilter = setDriverFilter;
 window.setTripFilter = setTripFilter;

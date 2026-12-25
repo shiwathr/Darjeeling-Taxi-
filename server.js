@@ -219,20 +219,68 @@ function computeDriverStats(trips, reviews) {
     return statsMap;
 }
 
-// Global dispatch settings (default: company WhatsApp routing)
+const HERO_MEDIA_TYPES = new Set(['default', 'image', 'youtube']);
+const DEFAULT_HERO_MEDIA = { type: 'default', url: '', youtubeId: '' };
+
+function extractYouTubeId(input) {
+    const raw = cleanStr(input, 500);
+    if (!raw) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+    try {
+        const parsed = new URL(raw);
+        const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+        if (host === 'youtu.be') {
+            const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+            return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+        }
+        if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
+            const v = parsed.searchParams.get('v');
+            if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+            const parts = parsed.pathname.split('/').filter(Boolean);
+            if (parts.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(parts[0])) {
+                return /^[A-Za-z0-9_-]{11}$/.test(parts[1]) ? parts[1] : '';
+            }
+        }
+    } catch {
+        return '';
+    }
+    return '';
+}
+
+function sanitizeHeroMedia(raw) {
+    if (!raw || typeof raw !== 'object') return { ...DEFAULT_HERO_MEDIA };
+    const type = cleanStr(raw.type, 20).toLowerCase();
+    if (!HERO_MEDIA_TYPES.has(type) || type === 'default') return { ...DEFAULT_HERO_MEDIA };
+    const url = cleanStr(raw.url, 1000);
+    if (type === 'image') {
+        return /^https?:\/\//i.test(url) ? { type: 'image', url, youtubeId: '' } : { ...DEFAULT_HERO_MEDIA };
+    }
+    const youtubeId = extractYouTubeId(url || raw.youtubeId);
+    if (!youtubeId) return { ...DEFAULT_HERO_MEDIA };
+    return {
+        type: 'youtube',
+        url: url || `https://youtu.be/${youtubeId}`,
+        youtubeId
+    };
+}
+
+// Global dispatch & site settings (default: company WhatsApp routing, default hero carousel)
 async function getDispatchSettings() {
     try {
         const snap = await adminDb.collection('settings').doc('dispatch').get();
-        const mode = snap.exists ? snap.data()?.bookingWhatsAppMode : null;
+        const data = snap.exists ? snap.data() : null;
+        const mode = data?.bookingWhatsAppMode;
         return {
             bookingWhatsAppMode: WHATSAPP_MODES.has(mode) ? mode : DEFAULT_WHATSAPP_MODE,
-            companyWhatsApp: COMPANY_WHATSAPP
+            companyWhatsApp: COMPANY_WHATSAPP,
+            heroMedia: sanitizeHeroMedia(data?.heroMedia)
         };
     } catch (err) {
-        console.error('Failed to load dispatch settings, defaulting to company:', err?.message);
+        console.error('Failed to load dispatch settings, defaulting:', err?.message);
         return {
             bookingWhatsAppMode: DEFAULT_WHATSAPP_MODE,
-            companyWhatsApp: COMPANY_WHATSAPP
+            companyWhatsApp: COMPANY_WHATSAPP,
+            heroMedia: { ...DEFAULT_HERO_MEDIA }
         };
     }
 }
@@ -330,7 +378,8 @@ app.get('/api/drivers', async (_req, res) => {
         return res.json({
             drivers,
             bookingWhatsAppMode: settings.bookingWhatsAppMode,
-            companyWhatsApp: settings.companyWhatsApp
+            companyWhatsApp: settings.companyWhatsApp,
+            heroMedia: settings.heroMedia
         });
     } catch (err) {
         return sendError(res, err, 'Could not load drivers');
@@ -883,34 +932,89 @@ app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
     }
 });
 
-// Settings: toggle WhatsApp booking routing ('company' | 'driver')
+// Settings: update WhatsApp booking routing and/or Home hero media
 app.patch('/api/admin/settings', requireSuperAdmin, async (req, res) => {
     try {
-        const bookingWhatsAppMode = cleanStr(req.body?.bookingWhatsAppMode, 20);
-        if (!WHATSAPP_MODES.has(bookingWhatsAppMode)) {
-            return res.status(400).json({ error: 'Invalid booking WhatsApp mode. Use "company" or "driver".' });
+        const hasWhatsAppMode = req.body && Object.prototype.hasOwnProperty.call(req.body, 'bookingWhatsAppMode');
+        const hasHeroMedia = req.body && Object.prototype.hasOwnProperty.call(req.body, 'heroMedia');
+        if (!hasWhatsAppMode && !hasHeroMedia) {
+            return res.status(400).json({ error: 'Provide bookingWhatsAppMode or heroMedia to update.' });
         }
 
-        await adminDb.collection('settings').doc('dispatch').set({
-            bookingWhatsAppMode,
+        const updates = {
             updatedBy: req.adminUser.email,
             updatedAt: FieldValue.serverTimestamp()
-        }, { merge: true });
+        };
+        const activities = [];
 
-        await logActivity({
-            type: 'settings',
-            action: 'whatsapp_routing',
-            summary: bookingWhatsAppMode === 'driver'
-                ? 'Switched booking WhatsApp routing to DIRECT TO DRIVER'
-                : 'Switched booking WhatsApp routing to COMPANY WHATSAPP (+91 89188 43345)',
-            actorEmail: req.adminUser.email,
-            entityId: 'dispatch'
-        });
+        if (hasWhatsAppMode) {
+            const bookingWhatsAppMode = cleanStr(req.body?.bookingWhatsAppMode, 20);
+            if (!WHATSAPP_MODES.has(bookingWhatsAppMode)) {
+                return res.status(400).json({ error: 'Invalid booking WhatsApp mode. Use "company" or "driver".' });
+            }
+            updates.bookingWhatsAppMode = bookingWhatsAppMode;
+            activities.push({
+                action: 'whatsapp_routing',
+                summary: bookingWhatsAppMode === 'driver'
+                    ? 'Switched booking WhatsApp routing to DIRECT TO DRIVER'
+                    : 'Switched booking WhatsApp routing to COMPANY WHATSAPP (+91 89188 43345)'
+            });
+        }
 
-        return res.json({
-            bookingWhatsAppMode,
-            companyWhatsApp: COMPANY_WHATSAPP
-        });
+        if (hasHeroMedia) {
+            const rawHero = req.body?.heroMedia || {};
+            const type = cleanStr(rawHero.type, 20).toLowerCase();
+            if (!HERO_MEDIA_TYPES.has(type)) {
+                return res.status(400).json({ error: 'Invalid hero media type. Use "default", "image", or "youtube".' });
+            }
+            if (type === 'image') {
+                const url = cleanStr(rawHero.url, 1000);
+                if (!/^https?:\/\//i.test(url)) {
+                    return res.status(400).json({ error: 'Please enter a valid http/https image URL.' });
+                }
+                updates.heroMedia = { type: 'image', url, youtubeId: '' };
+                activities.push({
+                    action: 'hero_media',
+                    summary: `Updated header banner to custom image (${url.slice(0, 60)})`
+                });
+            } else if (type === 'youtube') {
+                const rawUrl = cleanStr(rawHero.url, 1000);
+                const youtubeId = extractYouTubeId(rawUrl || rawHero.youtubeId);
+                if (!youtubeId) {
+                    return res.status(400).json({ error: 'Please enter a valid YouTube link or 11-character video ID.' });
+                }
+                updates.heroMedia = {
+                    type: 'youtube',
+                    url: rawUrl || `https://youtu.be/${youtubeId}`,
+                    youtubeId
+                };
+                activities.push({
+                    action: 'hero_media',
+                    summary: `Updated header banner to YouTube video (${youtubeId})`
+                });
+            } else {
+                updates.heroMedia = { ...DEFAULT_HERO_MEDIA };
+                activities.push({
+                    action: 'hero_media',
+                    summary: 'Reset header banner to default 3-slide carousel'
+                });
+            }
+        }
+
+        await adminDb.collection('settings').doc('dispatch').set(updates, { merge: true });
+
+        for (const act of activities) {
+            await logActivity({
+                type: 'settings',
+                action: act.action,
+                summary: act.summary,
+                actorEmail: req.adminUser.email,
+                entityId: 'dispatch'
+            });
+        }
+
+        const latest = await getDispatchSettings();
+        return res.json(latest);
     } catch (err) {
         return sendError(res, err, 'Failed to update dispatch settings');
     }
