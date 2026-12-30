@@ -553,6 +553,21 @@
                             <div data-step="completed" class="trk-step text-[8px] font-black uppercase text-slate-500">Done</div>
                         </div>
 
+                        <!-- Raise Fare Offer (inDrive-style boost while waiting for a driver) -->
+                        <div id="confirm-fare-boost-box" class="bg-white/5 border border-yellow-brand/30 rounded-2xl p-3.5 space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-[10px] font-black uppercase tracking-wider text-yellow-brand">Need a driver faster?</p>
+                                <span id="confirm-boost-badge" class="hidden px-2 py-0.5 rounded-full bg-orange-500 text-white text-[8px] font-black uppercase">Boosted</span>
+                            </div>
+                            <p class="text-[10px] text-slate-300 leading-snug">Offer a slightly higher fare to notify all nearby drivers again.</p>
+                            <div class="grid grid-cols-4 gap-1.5">
+                                <button type="button" onclick="boostCustomerFare(50)" class="py-2 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹50</button>
+                                <button type="button" onclick="boostCustomerFare(100)" class="py-2 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                                <button type="button" onclick="boostCustomerFare(200)" class="py-2 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                                <button type="button" onclick="boostCustomerFareCustom()" class="py-2 rounded-xl bg-white/15 text-white text-[10px] font-black tap-scale">Custom</button>
+                            </div>
+                        </div>
+
                         <!-- Fallback to Company WhatsApp (NOT auto-triggered) -->
                         <div class="flex flex-col gap-2 pt-1">
                             <a id="confirm-whatsapp-link" href="https://wa.me/918918843345" target="_blank" rel="noopener noreferrer" class="w-full py-3 rounded-xl bg-white/10 hover:bg-green-600 text-white border border-white/15 text-[10px] font-black uppercase tracking-wider text-center transition flex items-center justify-center gap-2 tap-scale">
@@ -1269,6 +1284,18 @@
                     </div>
                 </div>
 
+                <!-- Unmissable Live Customer Open Bhara Requests (visible across ALL admin tabs) -->
+                <div id="admin-open-bhara-banner" class="hidden bg-amber-50 border-2 border-yellow-brand rounded-[2rem] p-4 card-shadow space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse"></span>
+                            <h3 class="text-xs font-black text-slate-900 uppercase tracking-wide">Open Customer Trip Requests</h3>
+                        </div>
+                        <span id="admin-open-bhara-count" class="px-2.5 py-0.5 rounded-full bg-slate-900 text-yellow-brand text-[10px] font-black">0</span>
+                    </div>
+                    <div id="admin-open-bhara-list" class="space-y-2.5"></div>
+                </div>
+
                 <!-- 7 Switcher Tabs -->
                 <div class="bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 flex gap-1 overflow-x-auto no-scrollbar">
                     <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="flex-1 min-w-[68px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
@@ -1284,6 +1311,7 @@
                 <div id="admin-panel-bookings" class="space-y-4">
                     <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                         <button type="button" data-filter="all" onclick="setBookingFilter('all')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
+                        <button type="button" data-filter="open_bhara" onclick="setBookingFilter('open_bhara')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Open Bhara</button>
                         <button type="button" data-filter="pending" onclick="setBookingFilter('pending')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Pending</button>
                         <button type="button" data-filter="confirmed" onclick="setBookingFilter('confirmed')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Confirmed</button>
                         <button type="button" data-filter="assigned" onclick="setBookingFilter('assigned')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Assigned</button>

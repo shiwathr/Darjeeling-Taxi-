@@ -25,7 +25,8 @@ import {
     toCsv,
     sanitizeCoordPair,
     findLandmarkCoords,
-    haversineKm
+    haversineKm,
+    computeBoostedFare
 } from './lib/core.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1008,6 +1009,9 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
                 tripTime: b.rideTime || '',
                 vehicleType: b.vehicleType || 'Any Cab',
                 fare: Number(b.estimatedFare || 0),
+                originalFare: Number(b.originalFare || b.estimatedFare || 0),
+                fareBoostCount: Number(b.fareBoostCount || 0),
+                fareBoostTotal: Number(b.fareBoostTotal || 0),
                 distanceKm: b.distanceKm ?? null,
                 notes: b.notes || '',
                 offeredByName: b.bookingRef ? `Customer Ride • ${b.bookingRef}` : 'Customer Ride',
@@ -1028,6 +1032,9 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
                 tripTime: t.tripTime || '',
                 vehicleType: t.vehicleType || 'Any Cab',
                 fare: Number(t.fare || 0),
+                originalFare: Number(t.originalFare || t.fare || 0),
+                fareBoostCount: Number(t.fareBoostCount || 0),
+                fareBoostTotal: Number(t.fareBoostTotal || 0),
                 notes: t.notes || '',
                 offeredByName: 'Official Dispatch',
                 isMine: false,
@@ -1045,6 +1052,9 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
                 tripTime: v.tripTime || '',
                 vehicleType: v.vehicleType || 'Any Cab',
                 fare: Number(v.fare || 0),
+                originalFare: Number(v.originalFare || v.fare || 0),
+                fareBoostCount: Number(v.fareBoostCount || 0),
+                fareBoostTotal: Number(v.fareBoostTotal || 0),
                 notes: v.notes || '',
                 offeredByName: v.offeredByDriverName || 'Partner Driver',
                 isMine: v.offeredByDriverId === uid,
@@ -1333,6 +1343,46 @@ app.post('/api/driver/vara/:source/:id/claim', requireAuthenticatedUser, async (
     }
 });
 
+app.post('/api/driver/vara/:id/boost-fare', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const driver = await requireVerifiedDriverAccount(req.user.uid);
+        const varaId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('vara').doc(varaId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Vara offer not found.' });
+        const v = snap.data();
+        if (v.offeredByDriverId !== driver.id) {
+            return res.status(403).json({ error: 'Only the offering driver can boost this vara.' });
+        }
+        if (v.status !== 'open') {
+            return res.status(400).json({ error: 'Only open vara offers can be boosted.' });
+        }
+        const calc = computeBoostedFare(v.fare, { addAmount: req.body?.addAmount, newFare: req.body?.newFare });
+        if (!calc.ok) return res.status(400).json({ error: calc.error });
+        const originalFare = Number(v.originalFare || calc.previousFare || 0);
+        const nextCount = Number(v.fareBoostCount || 0) + 1;
+        const nextTotal = Number(v.fareBoostTotal || 0) + calc.added;
+        await ref.update({
+            fare: calc.newFare,
+            originalFare,
+            fareBoostCount: nextCount,
+            fareBoostTotal: nextTotal,
+            lastFareBoostAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'vara',
+            action: 'fare_boosted',
+            summary: `${driver.name} raised vara payout ${v.pickup} → ${v.drop} from ₹${calc.previousFare} to ₹${calc.newFare}`,
+            actorEmail: req.user.email,
+            entityId: varaId
+        });
+        return res.json({ id: varaId, fare: calc.newFare, originalFare, fareBoostCount: nextCount, fareBoostTotal: nextTotal });
+    } catch (err) {
+        return sendError(res, err, 'Could not boost vara offer');
+    }
+});
+
 app.delete('/api/driver/vara/:id', requireAuthenticatedUser, async (req, res) => {
     try {
         const driver = await requireVerifiedDriverAccount(req.user.uid);
@@ -1578,6 +1628,9 @@ app.get('/api/bookings/lookup', bookingRateLimit, async (req, res) => {
                 passengers: b.passengers || 2,
                 luggage: b.luggage ?? 1,
                 estimatedFare: b.estimatedFare ?? null,
+                originalFare: b.originalFare ?? b.estimatedFare ?? null,
+                fareBoostCount: Number(b.fareBoostCount || 0),
+                fareBoostTotal: Number(b.fareBoostTotal || 0),
                 fareBreakdown: b.fareBreakdown || '',
                 fallbackWhatsApp: COMPANY_WHATSAPP,
                 cancellationReason: b.cancellationReason || '',
@@ -1588,6 +1641,58 @@ app.get('/api/bookings/lookup', bookingRateLimit, async (req, res) => {
         });
     } catch (err) {
         return sendError(res, err, 'Could not look up booking');
+    }
+});
+
+// Public customer fare boost (raise offer on an open_bhara/pending booking so drivers accept faster)
+app.post('/api/bookings/:ref/boost-fare', bookingRateLimit, async (req, res) => {
+    try {
+        const refCode = cleanStr(req.params.ref, 20).toUpperCase();
+        const phone = cleanStr(req.body?.phone, 20);
+        if (!/^DT-[A-Z0-9]{6}$/.test(refCode)) {
+            return res.status(400).json({ error: 'Invalid booking reference.' });
+        }
+        const snap = await adminDb.collection('bookings').where('bookingRef', '==', refCode).limit(1).get();
+        if (snap.empty) return res.status(404).json({ error: 'Booking not found.' });
+        const docRef = snap.docs[0].ref;
+        const b = snap.docs[0].data();
+        if (b.customerPhone && !phonesMatch(b.customerPhone, phone)) {
+            return res.status(403).json({ error: 'Phone number does not match this booking.' });
+        }
+        if (!['open_bhara', 'pending', 'confirmed'].includes(b.status) || b.tripId) {
+            return res.status(400).json({ error: 'Fare can only be raised while waiting for a driver.' });
+        }
+        const calc = computeBoostedFare(b.estimatedFare, { addAmount: req.body?.addAmount, newFare: req.body?.newFare });
+        if (!calc.ok) return res.status(400).json({ error: calc.error });
+        const originalFare = Number(b.originalFare || calc.previousFare || 0);
+        const nextCount = Number(b.fareBoostCount || 0) + 1;
+        const nextTotal = Number(b.fareBoostTotal || 0) + calc.added;
+        await docRef.update({
+            estimatedFare: calc.newFare,
+            originalFare,
+            fareBoostCount: nextCount,
+            fareBoostTotal: nextTotal,
+            status: 'open_bhara',
+            lastFareBoostAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'booking',
+            action: 'fare_boosted',
+            summary: `Customer boosted ${refCode} offer from ₹${calc.previousFare} to ₹${calc.newFare} (+₹${calc.added})`,
+            actorEmail: 'customer-web',
+            entityId: docRef.id
+        });
+        return res.json({
+            bookingRef: refCode,
+            status: 'open_bhara',
+            estimatedFare: calc.newFare,
+            originalFare,
+            fareBoostCount: nextCount,
+            fareBoostTotal: nextTotal
+        });
+    } catch (err) {
+        return sendError(res, err, 'Could not raise fare offer');
     }
 });
 
@@ -2324,6 +2429,50 @@ app.patch('/api/admin/trips/:id', requireSuperAdmin, async (req, res) => {
     }
 });
 
+app.post('/api/admin/trips/:id/boost-fare', requireSuperAdmin, async (req, res) => {
+    try {
+        const tripId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('trips').doc(tripId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Trip not found' });
+        const t = snap.data();
+        if (!['open', 'assigned'].includes(t.status)) {
+            return res.status(400).json({ error: 'Fare can only be boosted on open or unassigned trips.' });
+        }
+        const calc = computeBoostedFare(t.fare, { addAmount: req.body?.addAmount, newFare: req.body?.newFare });
+        if (!calc.ok) return res.status(400).json({ error: calc.error });
+        const originalFare = Number(t.originalFare || calc.previousFare || 0);
+        const nextCount = Number(t.fareBoostCount || 0) + 1;
+        const nextTotal = Number(t.fareBoostTotal || 0) + calc.added;
+        await ref.update({
+            fare: calc.newFare,
+            originalFare,
+            fareBoostCount: nextCount,
+            fareBoostTotal: nextTotal,
+            lastFareBoostAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        // Keep linked booking estimatedFare synced
+        const bkgSnap = await adminDb.collection('bookings').where('tripId', '==', tripId).limit(3).get();
+        if (!bkgSnap.empty) {
+            const batch = adminDb.batch();
+            bkgSnap.docs.forEach((d) => batch.update(d.ref, { estimatedFare: calc.newFare, updatedAt: FieldValue.serverTimestamp() }));
+            await batch.commit();
+        }
+        await logActivity({
+            type: 'trip',
+            action: 'fare_boosted',
+            summary: `Boosted open trip ${t.pickup} → ${t.drop} offer from ₹${calc.previousFare} to ₹${calc.newFare} (+₹${calc.added})`,
+            actorEmail: req.adminUser.email,
+            entityId: tripId
+        });
+        const updated = await ref.get();
+        return res.json(serializeDoc(updated));
+    } catch (err) {
+        return sendError(res, err, 'Failed to boost trip fare');
+    }
+});
+
 app.delete('/api/admin/trips/:id', requireSuperAdmin, async (req, res) => {
     try {
         const tripId = cleanStr(req.params.id, 128);
@@ -2407,6 +2556,44 @@ app.patch('/api/admin/bookings/:id', requireSuperAdmin, async (req, res) => {
         return res.json(serializeDoc(updated));
     } catch (err) {
         return sendError(res, err, 'Failed to update booking');
+    }
+});
+
+app.post('/api/admin/bookings/:id/boost-fare', requireSuperAdmin, async (req, res) => {
+    try {
+        const bookingId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('bookings').doc(bookingId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Booking not found' });
+        const b = snap.data();
+        if (!['open_bhara', 'pending', 'confirmed'].includes(b.status) || b.tripId) {
+            return res.status(400).json({ error: 'Fare can only be boosted on unclaimed open bookings.' });
+        }
+        const calc = computeBoostedFare(b.estimatedFare, { addAmount: req.body?.addAmount, newFare: req.body?.newFare });
+        if (!calc.ok) return res.status(400).json({ error: calc.error });
+        const originalFare = Number(b.originalFare || calc.previousFare || 0);
+        const nextCount = Number(b.fareBoostCount || 0) + 1;
+        const nextTotal = Number(b.fareBoostTotal || 0) + calc.added;
+        await ref.update({
+            estimatedFare: calc.newFare,
+            originalFare,
+            fareBoostCount: nextCount,
+            fareBoostTotal: nextTotal,
+            status: 'open_bhara',
+            lastFareBoostAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'booking',
+            action: 'fare_boosted',
+            summary: `Admin boosted open bhara ${b.bookingRef || ''} offer from ₹${calc.previousFare} to ₹${calc.newFare} (+₹${calc.added})`,
+            actorEmail: req.adminUser.email,
+            entityId: bookingId
+        });
+        const updated = await ref.get();
+        return res.json(serializeDoc(updated));
+    } catch (err) {
+        return sendError(res, err, 'Failed to boost booking fare');
     }
 });
 

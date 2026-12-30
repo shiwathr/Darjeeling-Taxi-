@@ -932,6 +932,7 @@ async function copyDriverProfileLink(profile) {
 }
 
 const seenBharaIds = new Set();
+const seenBharaFares = new Map();
 let varaInitialLoadDone = false;
 
 function playBharaChime() {
@@ -953,13 +954,22 @@ function playBharaChime() {
     } catch { /* autoplay blocked before user gesture */ }
 }
 
-function showVaraAlertBanner(item) {
+function showVaraAlertBanner(item, { boosted = false } = {}) {
     const banner = document.getElementById('vara-alert-banner');
     if (!banner || !item) return;
     const distLabel = Number.isFinite(Number(item.distanceFromDriverKm)) ? `${item.distanceFromDriverKm} km away • ` : '';
-    document.getElementById('vara-alert-title').textContent = item.nearby ? 'Nearby Bhara Alert!' : 'New Open Bhara!';
+    const fareNum = Number(item.fare || 0);
+    const titleEl = document.getElementById('vara-alert-title');
+    if (titleEl) {
+        titleEl.textContent = boosted
+            ? `Fare Boosted! ₹${fareNum.toLocaleString('en-IN')}`
+            : (item.nearby ? 'Nearby Bhara Alert!' : 'New Open Bhara!');
+    }
+    const boostSuffix = Number(item.fareBoostTotal || 0) > 0
+        ? ` (+₹${Number(item.fareBoostTotal).toLocaleString('en-IN')} boost)`
+        : '';
     document.getElementById('vara-alert-route').textContent = `${item.pickup} → ${item.drop}`;
-    document.getElementById('vara-alert-meta').textContent = `${distLabel}₹${Number(item.fare || 0).toLocaleString('en-IN')} • ${item.tripDate} ${item.tripTime}`;
+    document.getElementById('vara-alert-meta').textContent = `${distLabel}₹${fareNum.toLocaleString('en-IN')}${boostSuffix} • ${item.tripDate} ${item.tripTime}`;
     const btn = document.getElementById('vara-alert-claim-btn');
     if (btn) {
         btn.onclick = () => {
@@ -971,8 +981,8 @@ function showVaraAlertBanner(item) {
     playBharaChime();
     if ('Notification' in window && Notification.permission === 'granted') {
         try {
-            new Notification('New Darjeeling Taxi Bhara', {
-                body: `${distLabel}${item.pickup} → ${item.drop} (₹${item.fare || 0})`
+            new Notification(boosted ? `Fare Boosted to ₹${fareNum}!` : 'New Darjeeling Taxi Bhara', {
+                body: `${distLabel}${item.pickup} → ${item.drop} (₹${fareNum}${boostSuffix})`
             });
         } catch { /* ignore */ }
     }
@@ -992,15 +1002,33 @@ async function refreshDriverVara() {
         state.varaMine = data.myOfferedVara || [];
 
         if (state.varaVerified && state.driverProfile?.availability !== 'offline') {
-            const fresh = list.filter((v) => !v.isMine && !seenBharaIds.has(`${v.source}:${v.id}`));
-            if (varaInitialLoadDone && fresh.length > 0) {
+            const fresh = [];
+            const boosted = [];
+            list.forEach((v) => {
+                if (v.isMine) return;
+                const key = `${v.source}:${v.id}`;
+                const fareVal = Number(v.fare || 0);
+                if (!seenBharaIds.has(key)) {
+                    fresh.push(v);
+                } else if (seenBharaFares.has(key) && fareVal > seenBharaFares.get(key)) {
+                    boosted.push(v);
+                }
+            });
+            if (varaInitialLoadDone && boosted.length > 0) {
+                const top = boosted.sort((a, b) => Number(b.fareBoostTotal || 0) - Number(a.fareBoostTotal || 0))[0];
+                showVaraAlertBanner(top, { boosted: true });
+            } else if (varaInitialLoadDone && fresh.length > 0) {
                 const best = fresh.find((v) => v.source === 'booking' && v.nearby)
                     || fresh.find((v) => v.nearby)
                     || fresh.find((v) => v.source === 'booking')
                     || fresh[0];
                 showVaraAlertBanner(best);
             }
-            list.forEach((v) => seenBharaIds.add(`${v.source}:${v.id}`));
+            list.forEach((v) => {
+                const key = `${v.source}:${v.id}`;
+                seenBharaIds.add(key);
+                seenBharaFares.set(key, Number(v.fare || 0));
+            });
             varaInitialLoadDone = true;
         }
 
@@ -1075,13 +1103,19 @@ function renderDriverVaraBoard() {
             const distText = Number.isFinite(Number(v.distanceFromDriverKm))
                 ? `${v.distanceFromDriverKm} km away`
                 : '';
+            const boostTotal = Number(v.fareBoostTotal || 0);
+            const origFare = Number(v.originalFare || 0);
+            const boostBadge = boostTotal > 0
+                ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-orange-500 text-white">🔥 Boosted +₹${escapeHtml(boostTotal.toLocaleString('en-IN'))}${origFare > 0 && origFare < Number(v.fare || 0) ? ` (was ₹${escapeHtml(origFare.toLocaleString('en-IN'))})` : ''}</span>`
+                : '';
             return `
-            <div class="bg-white rounded-[2rem] border ${v.nearby && isBooking ? 'border-yellow-400 ring-2 ring-yellow-brand/30' : 'border-gray-100'} p-5 card-shadow space-y-3">
+            <div class="bg-white rounded-[2rem] border ${boostTotal > 0 ? 'border-orange-400 ring-2 ring-orange-200' : (v.nearby && isBooking ? 'border-yellow-400 ring-2 ring-yellow-brand/30' : 'border-gray-100')} p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                         <div class="flex flex-wrap gap-1">
                             <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${badgeCls}">${sourceLabel}</span>
                             ${distText ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${v.nearby ? 'bg-slate-900 text-yellow-brand' : 'bg-slate-100 text-slate-500'}">${v.nearby ? 'Nearby • ' : ''}${escapeHtml(distText)}</span>` : ''}
+                            ${boostBadge}
                         </div>
                         <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(v.pickup)} → ${escapeHtml(v.drop)}</h4>
                         <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)}${isBooking ? ` • ${escapeHtml(v.passengers || 2)} pax, ${escapeHtml(v.luggage ?? 1)} bags` : ''}</p>
@@ -1112,23 +1146,39 @@ function renderDriverVaraBoard() {
             <div class="flex items-center justify-between px-1 pt-2">
                 <h4 class="text-xs font-black uppercase tracking-wider text-slate-500">Vara You Offered (${mine.length})</h4>
             </div>
-        ` + mine.map((v) => `
-            <div class="bg-white rounded-2xl border border-gray-100 p-4 card-shadow space-y-2">
+        ` + mine.map((v) => {
+            const boostTotal = Number(v.fareBoostTotal || 0);
+            return `
+            <div class="bg-white rounded-2xl border border-gray-100 p-4 card-shadow space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${v.status === 'claimed' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
-                            ${v.status === 'claimed' ? `Claimed by ${escapeHtml(v.claimedByDriverName || 'Driver')}` : 'Open'}
-                        </span>
+                        <div class="flex flex-wrap gap-1 items-center">
+                            <span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${v.status === 'claimed' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
+                                ${v.status === 'claimed' ? `Claimed by ${escapeHtml(v.claimedByDriverName || 'Driver')}` : 'Open'}
+                            </span>
+                            ${boostTotal > 0 ? `<span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-orange-500 text-white">+₹${escapeHtml(boostTotal.toLocaleString('en-IN'))} Boosted</span>` : ''}
+                        </div>
                         <p class="text-xs font-black text-slate-900 mt-1.5">${escapeHtml(v.pickup)} → ${escapeHtml(v.drop)}</p>
                         <p class="text-[10px] font-semibold text-slate-500">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)} • ₹${escapeHtml(Number(v.fare || 0).toLocaleString('en-IN'))}</p>
                     </div>
                     ${v.status === 'open' ? `<button type="button" data-cancel-vara="${escapeHtml(v.id)}" class="vara-cancel-btn text-[10px] font-bold text-red-600 px-2 py-1">Cancel</button>` : ''}
                 </div>
+                ${v.status === 'open' ? `
+                <div class="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                    <span class="text-[9px] font-black uppercase text-slate-400 mr-auto">Offer More:</span>
+                    <button type="button" data-boost-vara="${escapeHtml(v.id)}" data-boost-amt="100" class="vara-boost-btn px-2.5 py-1.5 rounded-lg bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                    <button type="button" data-boost-vara="${escapeHtml(v.id)}" data-boost-amt="200" class="vara-boost-btn px-2.5 py-1.5 rounded-lg bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                    <button type="button" data-boost-vara="${escapeHtml(v.id)}" data-boost-custom="1" class="vara-boost-btn px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-black tap-scale">Custom</button>
+                </div>` : ''}
             </div>
-        `).join('');
+        `;
+        }).join('');
 
         mineEl.querySelectorAll('.vara-cancel-btn').forEach((btn) => {
             btn.addEventListener('click', () => cancelMyVara(btn.dataset.cancelVara));
+        });
+        mineEl.querySelectorAll('.vara-boost-btn').forEach((btn) => {
+            btn.addEventListener('click', () => boostMyVara(btn.dataset.boostVara, Number(btn.dataset.boostAmt || 0), btn.dataset.boostCustom === '1'));
         });
     }
 
@@ -1483,7 +1533,7 @@ function renderAdminConsole() {
     if (refreshBtn) refreshBtn.classList.remove('hidden');
 
     const setStat = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val); };
-    setStat('stat-pending-bookings', state.allBookings.filter((b) => b.status === 'pending').length);
+    setStat('stat-pending-bookings', state.allBookings.filter((b) => b.status === 'pending' || b.status === 'open_bhara').length);
     setStat('stat-pending-drivers', state.allDrivers.filter((d) => d.verificationStatus === 'pending').length);
     setStat('stat-verified-drivers', state.allDrivers.filter((d) => d.verificationStatus === 'verified').length);
     setStat('stat-active-trips', state.allTrips.filter((t) => ['open', 'assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status)).length);
@@ -1501,6 +1551,7 @@ function renderAdminConsole() {
     });
 
     renderAdminWhatsAppToggle();
+    renderAdminOpenBharaBanner();
     renderAdminHeroMediaControls();
     renderAdminBookingsList();
     renderAdminDriversList();
@@ -1510,6 +1561,62 @@ function renderAdminConsole() {
     renderAdminReviewsList();
     renderAdminActivityList();
     refreshIcons();
+}
+
+function renderAdminOpenBharaBanner() {
+    const banner = document.getElementById('admin-open-bhara-banner');
+    const countEl = document.getElementById('admin-open-bhara-count');
+    const listEl = document.getElementById('admin-open-bhara-list');
+    if (!banner || !listEl) return;
+
+    const openRequests = state.allBookings.filter((b) => ['open_bhara', 'pending'].includes(b.status) && !b.tripId);
+    if (openRequests.length === 0) {
+        banner.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    banner.classList.remove('hidden');
+    if (countEl) countEl.textContent = String(openRequests.length);
+
+    listEl.innerHTML = openRequests.map((b) => {
+        const fareNum = Number(b.estimatedFare || 0);
+        const boostTotal = Number(b.fareBoostTotal || 0);
+        const origFare = Number(b.originalFare || 0);
+        return `
+            <div class="bg-white rounded-2xl border border-yellow-300 p-3.5 shadow-sm space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[9px] font-black uppercase">${b.status === 'open_bhara' ? 'Open Bhara' : 'Pending'}</span>
+                            ${b.bookingRef ? `<span class="text-[10px] font-black text-slate-700">${escapeHtml(b.bookingRef)}</span>` : ''}
+                            ${boostTotal > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black uppercase">+₹${escapeHtml(boostTotal.toLocaleString('en-IN'))} Boosted</span>` : ''}
+                        </div>
+                        <p class="text-xs font-black text-slate-900 mt-1">${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</p>
+                        <p class="text-[10px] font-semibold text-slate-500">${escapeHtml(b.rideDate)} • ${escapeHtml(b.rideTime)} • ${escapeHtml(b.customerName || 'Guest')}${b.customerPhone ? ` (${escapeHtml(b.customerPhone)})` : ''}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="text-sm font-black text-slate-900">${fareNum > 0 ? `₹${escapeHtml(fareNum.toLocaleString('en-IN'))}` : 'Quote'}</p>
+                        ${boostTotal > 0 && origFare > 0 && origFare < fareNum ? `<p class="text-[9px] font-bold text-slate-400 line-through">₹${escapeHtml(origFare.toLocaleString('en-IN'))}</p>` : ''}
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-banner-assign="${escapeHtml(b.id)}" class="admin-banner-assign px-3 py-1.5 rounded-xl bg-slate-900 text-yellow-brand text-[10px] font-black uppercase tracking-wider tap-scale">Assign</button>
+                    <button type="button" data-banner-boost="${escapeHtml(b.id)}" data-amt="100" class="admin-banner-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                    <button type="button" data-banner-boost="${escapeHtml(b.id)}" data-amt="200" class="admin-banner-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                    <button type="button" data-banner-boost="${escapeHtml(b.id)}" data-amt="500" class="admin-banner-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹500</button>
+                    <button type="button" data-banner-boost="${escapeHtml(b.id)}" data-custom="1" class="admin-banner-boost px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-black tap-scale">Custom</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    listEl.querySelectorAll('.admin-banner-assign').forEach((btn) => {
+        btn.addEventListener('click', () => openConvertBookingModal(btn.dataset.bannerAssign));
+    });
+    listEl.querySelectorAll('.admin-banner-boost').forEach((btn) => {
+        btn.addEventListener('click', () => boostAdminBooking(btn.dataset.bannerBoost, Number(btn.dataset.amt || 0), btn.dataset.custom === '1'));
+    });
 }
 
 function renderAdminWhatsAppToggle() {
@@ -1559,12 +1666,18 @@ function renderAdminBookingsList() {
         const waDigits = String(b.customerPhone || '').replace(/\D/g, '');
         const waLink = waDigits.length >= 10 ? `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}` : '';
         const catLabel = b.category === 'sightseeing' ? 'Sightseeing' : (b.category === 'local' ? 'Local' : 'Point-to-Point');
+        const boostTotal = Number(b.fareBoostTotal || 0);
+        const origFare = Number(b.originalFare || 0);
+        const canBoost = !b.tripId && ['open_bhara', 'pending', 'confirmed'].includes(b.status);
         return `
-            <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
+            <div class="bg-white rounded-[2rem] border ${b.status === 'open_bhara' ? 'border-yellow-300 ring-1 ring-yellow-brand/30' : 'border-gray-100'} p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${meta.cls}">${meta.label}</span>
-                        ${b.bookingRef ? `<span class="ml-1.5 text-[10px] font-black text-slate-600">${escapeHtml(b.bookingRef)}</span>` : ''}
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${meta.cls}">${meta.label}</span>
+                            ${b.bookingRef ? `<span class="text-[10px] font-black text-slate-600">${escapeHtml(b.bookingRef)}</span>` : ''}
+                            ${boostTotal > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black uppercase">Boosted +₹${escapeHtml(boostTotal.toLocaleString('en-IN'))}${origFare > 0 && origFare < Number(b.estimatedFare || 0) ? ` (was ₹${escapeHtml(origFare.toLocaleString('en-IN'))})` : ''}</span>` : ''}
+                        </div>
                         <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</h4>
                         <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(b.rideDate)} • ${escapeHtml(b.rideTime)} • ${catLabel}</p>
                     </div>
@@ -1575,15 +1688,23 @@ function renderAdminBookingsList() {
                 </div>
                 <div class="bg-slate-50 rounded-2xl p-3 text-xs space-y-1">
                     <p class="font-bold text-slate-800">Guest: ${escapeHtml(b.customerName)}${b.customerPhone ? ` • ${escapeHtml(b.customerPhone)}` : ''}</p>
-                    <p class="text-[11px] text-slate-600">${b.vehicleType ? `${escapeHtml(b.vehicleType)} • ` : ''}${escapeHtml(b.passengers || 2)} guests • ${escapeHtml(b.luggage ?? 1)} bags${b.estimatedFare ? ` • <strong class="text-slate-900">Est. ₹${escapeHtml(Number(b.estimatedFare).toLocaleString('en-IN'))}</strong>` : ''}</p>
+                    <p class="text-[11px] text-slate-600">${b.vehicleType ? `${escapeHtml(b.vehicleType)} • ` : ''}${escapeHtml(b.passengers || 2)} guests • ${escapeHtml(b.luggage ?? 1)} bags${b.estimatedFare ? ` • <strong class="text-slate-900">Offer ₹${escapeHtml(Number(b.estimatedFare).toLocaleString('en-IN'))}</strong>` : ''}</p>
                     ${b.assignedDriverName ? `<p class="text-[11px] font-bold text-green-700">Driver: ${escapeHtml(b.assignedDriverName)}</p>` : ''}
                     ${b.notes ? `<p class="text-slate-600">${escapeHtml(b.notes)}</p>` : ''}
                     ${b.cancellationReason ? `<p class="text-red-700 font-semibold">Cancelled (${escapeHtml(b.cancelledBy || 'admin')}): ${escapeHtml(b.cancellationReason)}</p>` : ''}
                     <p class="text-[10px] text-slate-400">${escapeHtml(formatTimestamp(b.createdAt))}</p>
                 </div>
+                ${canBoost ? `
+                <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span class="text-[9px] font-black uppercase tracking-wider text-slate-400 mr-auto">Offer More:</span>
+                    <button type="button" data-boost-bkg="${escapeHtml(b.id)}" data-amt="100" class="admin-bkg-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                    <button type="button" data-boost-bkg="${escapeHtml(b.id)}" data-amt="200" class="admin-bkg-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                    <button type="button" data-boost-bkg="${escapeHtml(b.id)}" data-amt="500" class="admin-bkg-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹500</button>
+                    <button type="button" data-boost-bkg="${escapeHtml(b.id)}" data-custom="1" class="admin-bkg-boost px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-black tap-scale">Custom</button>
+                </div>` : ''}
                 <div class="flex flex-wrap gap-2">
                     ${!b.tripId && !['cancelled', 'rejected', 'completed'].includes(b.status) ? `<button type="button" data-convert-bkg="${escapeHtml(b.id)}" class="admin-bkg-convert flex-1 py-2.5 px-3 rounded-xl bg-yellow-brand text-black text-[10px] font-black uppercase tracking-wider tap-scale">Assign / Trip</button>` : ''}
-                    ${b.status === 'pending' ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="confirmed" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider tap-scale">Confirm</button>` : ''}
+                    ${['pending', 'open_bhara'].includes(b.status) ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="confirmed" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider tap-scale">Confirm</button>` : ''}
                     ${!['cancelled', 'rejected', 'completed'].includes(b.status) ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="cancelled" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-[10px] font-black uppercase tracking-wider tap-scale">Cancel</button>` : ''}
                     <button type="button" data-del-bkg="${escapeHtml(b.id)}" class="admin-bkg-del text-[10px] font-bold text-slate-400 hover:text-red-600 px-2 py-1 ml-auto">Delete</button>
                 </div>
@@ -1591,6 +1712,7 @@ function renderAdminBookingsList() {
         `;
     }).join('');
 
+    container.querySelectorAll('.admin-bkg-boost').forEach((btn) => btn.addEventListener('click', () => boostAdminBooking(btn.dataset.boostBkg, Number(btn.dataset.amt || 0), btn.dataset.custom === '1')));
     container.querySelectorAll('.admin-bkg-convert').forEach((btn) => btn.addEventListener('click', () => openConvertBookingModal(btn.dataset.convertBkg)));
     container.querySelectorAll('.admin-bkg-status').forEach((btn) => btn.addEventListener('click', () => updateBookingStatus(btn.dataset.statusBkg, btn.dataset.val)));
     container.querySelectorAll('.admin-bkg-del').forEach((btn) => btn.addEventListener('click', () => armAndRunDelete(btn, 'Delete', 'Tap again', () => deleteBooking(btn.dataset.delBkg))));
@@ -1730,12 +1852,18 @@ function renderAdminTripsList() {
         const waBtn = t.assignedDriverPhone
             ? `<button type="button" data-wa-trip="${escapeHtml(t.id)}" class="admin-trip-wa-btn px-3 py-2 rounded-xl bg-green-600 text-white text-[10px] font-black uppercase tracking-wider tap-scale inline-flex items-center gap-1"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp Driver</button>`
             : '';
+        const boostTotal = Number(t.fareBoostTotal || 0);
+        const origFare = Number(t.originalFare || 0);
+        const canBoostTrip = ['open', 'assigned'].includes(t.status);
 
         return `
-            <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
+            <div class="bg-white rounded-[2rem] border ${boostTotal > 0 ? 'border-orange-300' : 'border-gray-100'} p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${tb.cls}">${escapeHtml(tb.label)}</span>
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${tb.cls}">${escapeHtml(tb.label)}</span>
+                            ${boostTotal > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black uppercase">Boosted +₹${escapeHtml(boostTotal.toLocaleString('en-IN'))}${origFare > 0 && origFare < Number(t.fare || 0) ? ` (was ₹${escapeHtml(origFare.toLocaleString('en-IN'))})` : ''}</span>` : ''}
+                        </div>
                         <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(t.pickup)} → ${escapeHtml(t.drop)}</h4>
                         <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(t.tripDate)} • ${escapeHtml(t.tripTime)}</p>
                     </div>
@@ -1749,6 +1877,14 @@ function renderAdminTripsList() {
                     <p class="text-slate-600">Driver: <strong class="text-slate-900">${t.assignedDriverName ? `${escapeHtml(t.assignedDriverName)} (${escapeHtml(t.assignedDriverPlate)})` : 'Unassigned'}</strong></p>
                     ${t.notes ? `<p class="text-slate-500">${escapeHtml(t.notes)}</p>` : ''}
                 </div>
+                ${canBoostTrip ? `
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[9px] font-black uppercase tracking-wider text-slate-400 mr-auto">Offer More:</span>
+                    <button type="button" data-boost-trip="${escapeHtml(t.id)}" data-amt="100" class="admin-trip-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                    <button type="button" data-boost-trip="${escapeHtml(t.id)}" data-amt="200" class="admin-trip-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                    <button type="button" data-boost-trip="${escapeHtml(t.id)}" data-amt="500" class="admin-trip-boost px-2.5 py-1.5 rounded-xl bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹500</button>
+                    <button type="button" data-boost-trip="${escapeHtml(t.id)}" data-custom="1" class="admin-trip-boost px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-black tap-scale">Custom</button>
+                </div>` : ''}
                 <div class="grid grid-cols-2 gap-2">
                     <select data-assign-trip="${escapeHtml(t.id)}" class="admin-trip-assign form-input px-3 py-2.5 rounded-xl text-[11px] font-bold outline-none">${driverOpts}</select>
                     <select data-status-trip="${escapeHtml(t.id)}" class="admin-trip-status form-input px-3 py-2.5 rounded-xl text-[11px] font-bold outline-none">${statusOpts}</select>
@@ -1764,6 +1900,7 @@ function renderAdminTripsList() {
         `;
     }).join('');
 
+    container.querySelectorAll('.admin-trip-boost').forEach((btn) => btn.addEventListener('click', () => boostAdminTrip(btn.dataset.boostTrip, Number(btn.dataset.amt || 0), btn.dataset.custom === '1')));
     container.querySelectorAll('.admin-trip-edit').forEach((btn) => btn.addEventListener('click', () => openEditTripModal(btn.dataset.editTrip)));
     container.querySelectorAll('.admin-trip-assign').forEach((sel) => sel.addEventListener('change', () => patchTrip(sel.dataset.assignTrip, { assignedDriverId: sel.value })));
     container.querySelectorAll('.admin-trip-status').forEach((sel) => sel.addEventListener('change', () => patchTrip(sel.dataset.statusTrip, { status: sel.value })));
@@ -2726,6 +2863,25 @@ function updateConfirmTrackingUI(b) {
         el.className = `trk-step text-[8px] font-black uppercase ${active ? 'text-yellow-brand' : 'text-slate-600'}`;
     });
 
+    // Sync latest fare & boost badge in tracking card
+    const boostTotal = Number(b.fareBoostTotal || 0);
+    const fareNum = Number(b.estimatedFare || 0);
+    const metaEl = document.getElementById('confirm-booking-meta');
+    if (metaEl && b.pickup && b.drop) {
+        const farePart = fareNum > 0
+            ? ` • Offer ₹${fareNum.toLocaleString('en-IN')}${boostTotal > 0 ? ` (+₹${boostTotal.toLocaleString('en-IN')} boost)` : ''}`
+            : '';
+        metaEl.textContent = `${b.pickup} → ${b.drop} • ${b.rideDate || ''} at ${b.rideTime || ''}${farePart}`;
+    }
+    const boostBox = document.getElementById('confirm-fare-boost-box');
+    const boostBadge = document.getElementById('confirm-boost-badge');
+    const canBoost = ['open_bhara', 'pending', 'confirmed'].includes(effectiveStatus) && !b.trip;
+    if (boostBox) boostBox.classList.toggle('hidden', !canBoost);
+    if (boostBadge) {
+        boostBadge.classList.toggle('hidden', boostTotal <= 0);
+        if (boostTotal > 0) boostBadge.textContent = `Boosted +₹${boostTotal.toLocaleString('en-IN')}`;
+    }
+
     // Show driver details once claimed
     if (drvCard && b.trip?.assignedDriverName) {
         drvCard.classList.remove('hidden');
@@ -2802,7 +2958,7 @@ function showBookingConfirmation({ bookingRef, customerPhone, pickup, drop, pick
     const card = document.getElementById('booking-confirm-card');
     if (!card) return;
     document.getElementById('confirm-booking-ref').textContent = bookingRef;
-    document.getElementById('confirm-booking-meta').textContent = `${pickup} → ${drop} • ${rideDate} at ${rideTime}${estimatedFare ? ` • Confirmed Fare ₹${Number(estimatedFare).toLocaleString('en-IN')}` : ''}`;
+    document.getElementById('confirm-booking-meta').textContent = `${pickup} → ${drop} • ${rideDate} at ${rideTime}${estimatedFare ? ` • Offer ₹${Number(estimatedFare).toLocaleString('en-IN')}` : ''}`;
     const waLink = document.getElementById('confirm-whatsapp-link');
     const waLbl = document.getElementById('confirm-fallback-label');
     if (waLink) {
@@ -2816,6 +2972,10 @@ function showBookingConfirmation({ bookingRef, customerPhone, pickup, drop, pick
 
     updateConfirmTrackingUI({
         status: 'open_bhara',
+        pickup, drop, rideDate, rideTime,
+        estimatedFare: estimatedFare || null,
+        originalFare: estimatedFare || null,
+        fareBoostTotal: 0,
         pickupLat, pickupLng, dropLat, dropLng,
         trip: null
     });
@@ -2888,7 +3048,10 @@ async function trackBookingByRef(refCode, phoneOverride) {
         }
         const b = data.booking;
         const meta = bookingBadgeMeta(b.trip?.status || b.status);
-        const canCancel = !['in_progress', 'completed', 'cancelled', 'rejected'].includes(b.trip?.status || b.status);
+        const effectiveStatus = b.trip?.status || b.status;
+        const canCancel = !['in_progress', 'completed', 'cancelled', 'rejected'].includes(effectiveStatus);
+        const canBoostLookup = !b.trip && ['open_bhara', 'pending', 'confirmed'].includes(effectiveStatus);
+        const boostTotal = Number(b.fareBoostTotal || 0);
         resultEl.innerHTML = `
             <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
                 <div class="flex items-center justify-between gap-2">
@@ -2897,9 +3060,18 @@ async function trackBookingByRef(refCode, phoneOverride) {
                 </div>
                 <p class="font-bold text-slate-800">${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</p>
                 <p class="text-slate-500">${escapeHtml(b.rideDate)} at ${escapeHtml(b.rideTime)} • ${escapeHtml(b.passengers)} guests • ${escapeHtml(b.luggage)} bags</p>
-                ${(b.trip?.fare || b.estimatedFare) ? `<p class="font-black text-slate-900">${b.trip?.fare ? 'Confirmed Fare' : 'Estimated Fare'}: ₹${escapeHtml(Number(b.trip?.fare || b.estimatedFare).toLocaleString('en-IN'))}</p>` : ''}
+                ${(b.trip?.fare || b.estimatedFare) ? `<p class="font-black text-slate-900">${b.trip?.fare ? 'Confirmed Fare' : 'Current Offer'}: ₹${escapeHtml(Number(b.trip?.fare || b.estimatedFare).toLocaleString('en-IN'))}${boostTotal > 0 ? ` <span class="ml-1 px-2 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-black uppercase">Boosted +₹${escapeHtml(boostTotal.toLocaleString('en-IN'))}</span>` : ''}</p>` : ''}
                 ${b.trip?.assignedDriverName ? `<p class="font-bold text-green-700">Assigned Driver: ${escapeHtml(b.trip.assignedDriverName)}${b.trip.assignedDriverPlate ? ` (${escapeHtml(b.trip.assignedDriverPlate)})` : ''}</p>` : ''}
                 ${b.cancellationReason ? `<p class="text-red-700 font-semibold">Cancelled: ${escapeHtml(b.cancellationReason)}</p>` : ''}
+                ${canBoostLookup ? `
+                <div class="bg-amber-50 border border-yellow-300 rounded-xl p-2.5 space-y-1.5">
+                    <p class="text-[10px] font-black uppercase tracking-wider text-slate-800">Need a driver faster? Offer more:</p>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button type="button" onclick="boostCustomerFare(100)" class="py-1.5 rounded-lg bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹100</button>
+                        <button type="button" onclick="boostCustomerFare(200)" class="py-1.5 rounded-lg bg-yellow-brand text-black text-[10px] font-black tap-scale">+₹200</button>
+                        <button type="button" onclick="boostCustomerFareCustom()" class="py-1.5 rounded-lg bg-slate-900 text-white text-[10px] font-black tap-scale">Custom</button>
+                    </div>
+                </div>` : ''}
                 ${canCancel ? `<button type="button" onclick="cancelCustomerBooking('${escapeHtml(b.bookingRef)}')" class="w-full py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[10px] font-black uppercase tracking-wider tap-scale">Cancel Booking</button>` : ''}
             </div>
         `;
@@ -3397,8 +3569,124 @@ function toggleDriverLiveGps() {
     notify('Live GPS sharing enabled!');
 }
 
+function buildCustomBoostPayload(currentFare, label = 'new fare offer') {
+    const base = Number.isFinite(Number(currentFare)) && Number(currentFare) > 0 ? Math.round(Number(currentFare)) : 0;
+    const raw = window.prompt(`Enter ${label} in ₹ (must be higher than ₹${base}):`, String(base + 150));
+    if (raw === null) return null;
+    const val = Math.round(Number(String(raw).replace(/[^\d.]/g, '')));
+    if (!Number.isFinite(val) || val <= base) {
+        notify(`Enter an amount higher than ₹${base}.`, 'error');
+        return null;
+    }
+    return { newFare: val };
+}
+
+async function boostCustomerFare(addAmount) {
+    if (!activeTrackingRef) {
+        notify('Open a live booking first to raise the fare.', 'error');
+        return;
+    }
+    try {
+        const res = await fetch(`./api/bookings/${encodeURIComponent(activeTrackingRef)}/boost-fare`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: activeTrackingPhone, addAmount: Number(addAmount) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            notify(data.error || 'Could not raise fare offer.', 'error');
+            return;
+        }
+        notify(`Offer raised to ₹${Number(data.estimatedFare || 0).toLocaleString('en-IN')}! Drivers notified.`);
+        await pollCustomerTrackingOnce();
+    } catch {
+        notify('Network error while raising fare offer.', 'error');
+    }
+}
+
+async function boostCustomerFareCustom() {
+    if (!activeTrackingRef) {
+        notify('Open a live booking first to raise the fare.', 'error');
+        return;
+    }
+    const metaText = document.getElementById('confirm-booking-meta')?.textContent || '';
+    const match = metaText.match(/Offer ₹([\d,]+)/);
+    const current = match ? Number(match[1].replace(/,/g, '')) : 0;
+    const payload = buildCustomBoostPayload(current, 'your higher fare offer');
+    if (!payload) return;
+    try {
+        const res = await fetch(`./api/bookings/${encodeURIComponent(activeTrackingRef)}/boost-fare`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: activeTrackingPhone, ...payload })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            notify(data.error || 'Could not raise fare offer.', 'error');
+            return;
+        }
+        notify(`Offer raised to ₹${Number(data.estimatedFare || 0).toLocaleString('en-IN')}! Drivers notified.`);
+        await pollCustomerTrackingOnce();
+    } catch {
+        notify('Network error while raising fare offer.', 'error');
+    }
+}
+
+async function boostAdminBooking(id, addAmount, custom = false) {
+    const b = state.allBookings.find((x) => x.id === id);
+    const payload = custom
+        ? buildCustomBoostPayload(b?.estimatedFare || 0, 'new driver offer')
+        : { addAmount: Number(addAmount) };
+    if (!payload) return;
+    try {
+        const data = await authApi(`/api/admin/bookings/${encodeURIComponent(id)}/boost-fare`, {
+            method: 'POST',
+            body: payload
+        });
+        notify(`Booking offer raised to ₹${Number(data.estimatedFare || 0).toLocaleString('en-IN')}!`);
+        await refreshAdminOverview();
+    } catch { /* toasted */ }
+}
+
+async function boostAdminTrip(id, addAmount, custom = false) {
+    const t = state.allTrips.find((x) => x.id === id);
+    const payload = custom
+        ? buildCustomBoostPayload(t?.fare || 0, 'new trip offer')
+        : { addAmount: Number(addAmount) };
+    if (!payload) return;
+    try {
+        const data = await authApi(`/api/admin/trips/${encodeURIComponent(id)}/boost-fare`, {
+            method: 'POST',
+            body: payload
+        });
+        notify(`Trip offer raised to ₹${Number(data.fare || 0).toLocaleString('en-IN')}!`);
+        await refreshAdminOverview();
+    } catch { /* toasted */ }
+}
+
+async function boostMyVara(id, addAmount, custom = false) {
+    const v = (state.varaMine || []).find((x) => x.id === id);
+    const payload = custom
+        ? buildCustomBoostPayload(v?.fare || 0, 'new vara payout')
+        : { addAmount: Number(addAmount) };
+    if (!payload) return;
+    try {
+        const data = await authApi(`/api/driver/vara/${encodeURIComponent(id)}/boost-fare`, {
+            method: 'POST',
+            body: payload
+        });
+        notify(`Vara payout raised to ₹${Number(data.fare || 0).toLocaleString('en-IN')}!`);
+        await refreshDriverVara();
+    } catch { /* toasted */ }
+}
+
 window.toggleDriverLiveGps = toggleDriverLiveGps;
 window.dismissVaraAlert = dismissVaraAlert;
+window.boostCustomerFare = boostCustomerFare;
+window.boostCustomerFareCustom = boostCustomerFareCustom;
+window.boostAdminBooking = boostAdminBooking;
+window.boostAdminTrip = boostAdminTrip;
+window.boostMyVara = boostMyVara;
 window.setBookingFilter = setBookingFilter;
 window.setDriverFilter = setDriverFilter;
 window.setTripFilter = setTripFilter;

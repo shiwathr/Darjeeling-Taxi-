@@ -17,7 +17,8 @@ import {
     toCsv,
     sanitizeCoordPair,
     findLandmarkCoords,
-    haversineKm
+    haversineKm,
+    computeBoostedFare
 } from '../lib/core.js';
 
 test('Booking & Trip status sets include full lifecycle states', () => {
@@ -187,3 +188,31 @@ test('Open Bhara status and Haversine proximity helpers work accurately', () => 
     assert.ok(mallToNjp > 35 && mallToNjp < 50, `expected 35–50 km, got ${mallToNjp}`);
     assert.equal(haversineKm(mall.lat, mall.lng, mall.lat, mall.lng), 0);
 });
+
+test('computeBoostedFare validates increments, custom fares, and limits', () => {
+    assert.deepEqual(computeBoostedFare(1000, { addAmount: 100 }), {
+        ok: true,
+        previousFare: 1000,
+        newFare: 1100,
+        added: 100
+    });
+    assert.deepEqual(computeBoostedFare(1000, { newFare: 1450 }), {
+        ok: true,
+        previousFare: 1000,
+        newFare: 1450,
+        added: 450
+    });
+    assert.deepEqual(computeBoostedFare(0, { addAmount: 500 }), {
+        ok: true,
+        previousFare: 0,
+        newFare: 500,
+        added: 500
+    });
+    assert.equal(computeBoostedFare(1000, { newFare: 1000 }).ok, false);
+    assert.equal(computeBoostedFare(1000, { newFare: 900 }).ok, false);
+    assert.equal(computeBoostedFare(1000, { addAmount: 0 }).ok, false);
+    assert.equal(computeBoostedFare(1000, { addAmount: -50 }).ok, false);
+    assert.equal(computeBoostedFare(1000, { newFare: 600000 }).ok, false);
+    assert.equal(computeBoostedFare(1000, {}).ok, false);
+});
+
