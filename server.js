@@ -5,6 +5,28 @@ import { fileURLToPath } from 'node:url';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import {
+    BOOKING_STATUSES,
+    TRIP_STATUSES,
+    BOOKING_CATEGORIES,
+    AVAILABILITY_STATUSES,
+    DOC_TYPES,
+    DOC_STATUSES,
+    DEFAULT_PRICING,
+    DEFAULT_CATALOG,
+    phonesMatch,
+    generateBookingRef,
+    isValidDriverTransition,
+    sanitizePricing,
+    calculateFareEstimate,
+    sanitizeCatalog,
+    extractYouTubeId,
+    isValidDocumentUpload,
+    toCsv,
+    sanitizeCoordPair,
+    findLandmarkCoords,
+    haversineKm
+} from './lib/core.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,8 +53,6 @@ const ALLOWED_SERVICES = new Set([
     'Outstation'
 ]);
 const VERIFICATION_STATUSES = new Set(['pending', 'verified', 'rejected']);
-const TRIP_STATUSES = new Set(['open', 'assigned', 'accepted', 'in_progress', 'completed', 'cancelled']);
-const BOOKING_STATUSES = new Set(['pending', 'accepted', 'converted', 'rejected']);
 const COMPANY_WHATSAPP = '918918843345';
 const WHATSAPP_MODES = new Set(['company', 'driver']);
 const DEFAULT_WHATSAPP_MODE = 'company';
@@ -50,7 +70,14 @@ const adminDb = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
-app.use(express.json({ limit: '64kb' }));
+const defaultJsonParser = express.json({ limit: '64kb' });
+const docJsonParser = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+    if (req.path === '/api/driver/documents' && req.method === 'POST') {
+        return docJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+});
 
 app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -222,31 +249,6 @@ function computeDriverStats(trips, reviews) {
 const HERO_MEDIA_TYPES = new Set(['default', 'image', 'youtube']);
 const DEFAULT_HERO_MEDIA = { type: 'default', url: '', youtubeId: '' };
 
-function extractYouTubeId(input) {
-    const raw = cleanStr(input, 500);
-    if (!raw) return '';
-    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
-    try {
-        const parsed = new URL(raw);
-        const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
-        if (host === 'youtu.be') {
-            const id = parsed.pathname.split('/').filter(Boolean)[0] || '';
-            return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
-        }
-        if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
-            const v = parsed.searchParams.get('v');
-            if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
-            const parts = parsed.pathname.split('/').filter(Boolean);
-            if (parts.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(parts[0])) {
-                return /^[A-Za-z0-9_-]{11}$/.test(parts[1]) ? parts[1] : '';
-            }
-        }
-    } catch {
-        return '';
-    }
-    return '';
-}
-
 function sanitizeHeroMedia(raw) {
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_HERO_MEDIA };
     const type = cleanStr(raw.type, 20).toLowerCase();
@@ -285,6 +287,61 @@ async function getDispatchSettings() {
     }
 }
 
+async function getPricingSettings() {
+    try {
+        const snap = await adminDb.collection('settings').doc('pricing').get();
+        return snap.exists ? sanitizePricing(snap.data()) : sanitizePricing(DEFAULT_PRICING);
+    } catch (err) {
+        console.error('Failed to load pricing settings, defaulting:', err?.message);
+        return sanitizePricing(DEFAULT_PRICING);
+    }
+}
+
+async function getCatalogSettings() {
+    try {
+        const snap = await adminDb.collection('settings').doc('catalog').get();
+        return snap.exists ? sanitizeCatalog(snap.data()) : sanitizeCatalog(DEFAULT_CATALOG);
+    } catch (err) {
+        console.error('Failed to load catalog settings, defaulting:', err?.message);
+        return sanitizeCatalog(DEFAULT_CATALOG);
+    }
+}
+
+async function syncLinkedBookingStatus(tripId, tripStatus, extra = {}) {
+    if (!tripId) return;
+    try {
+        const snap = await adminDb.collection('bookings').where('tripId', '==', tripId).limit(3).get();
+        if (snap.empty) return;
+        const statusMap = {
+            open: 'confirmed',
+            assigned: 'assigned',
+            accepted: 'accepted',
+            driver_arriving: 'driver_arriving',
+            in_progress: 'in_progress',
+            completed: 'completed',
+            cancelled: 'cancelled'
+        };
+        const mapped = statusMap[tripStatus];
+        if (!mapped) return;
+        const batch = adminDb.batch();
+        snap.docs.forEach((d) => {
+            const payload = { status: mapped, updatedAt: FieldValue.serverTimestamp() };
+            if (tripStatus === 'cancelled' && extra.cancellationReason) {
+                payload.cancellationReason = cleanStr(extra.cancellationReason, 200);
+                payload.cancelledBy = cleanStr(extra.cancelledBy || 'driver', 40);
+                payload.cancelledAt = FieldValue.serverTimestamp();
+            }
+            if (extra.assignedDriverName !== undefined) {
+                payload.assignedDriverName = cleanStr(extra.assignedDriverName, 80);
+            }
+            batch.update(d.ref, payload);
+        });
+        await batch.commit();
+    } catch (err) {
+        console.warn('Linked booking sync skipped:', err?.message);
+    }
+}
+
 // Public driver profile projection (never exposes email, license, plate, or adminNote;
 // only exposes whatsappNumber when admin enables direct-to-driver WhatsApp booking)
 function toPublicDriverProfile(d, statsMap, { includeWhatsApp = false } = {}) {
@@ -296,11 +353,13 @@ function toPublicDriverProfile(d, statsMap, { includeWhatsApp = false } = {}) {
         photoUrl: d.photoUrl || '',
         vehicleType: d.vehicleType || '',
         model: d.model || '',
+        vehicleCapacity: Number(d.vehicleCapacity) || 0,
         exp: d.exp || '',
         base: d.base || '',
         services: Array.isArray(d.services) ? d.services : [],
         bio: d.bio || '',
         languages: d.languages || '',
+        availability: AVAILABILITY_STATUSES.has(d.availability) ? d.availability : 'available',
         tripsCompleted: s.tripsCompleted,
         reviewCount: s.reviewCount,
         avgRating: s.avgRating
@@ -348,13 +407,48 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.get('/api/settings/public', async (_req, res) => {
-    const settings = await getDispatchSettings();
+    const [settings, pricing, catalog] = await Promise.all([
+        getDispatchSettings(),
+        getPricingSettings(),
+        getCatalogSettings()
+    ]);
     const rawMapbox = String(process.env.MAPBOX_PUBLIC_TOKEN || '').trim();
     const mapboxPublicToken = rawMapbox.startsWith('pk.') ? rawMapbox : '';
     return res.json({
         ...settings,
-        mapboxPublicToken
+        pricing,
+        catalog,
+        mapboxPublicToken,
+        mapEngine: mapboxPublicToken ? 'mapbox' : 'osm_fallback'
     });
+});
+
+app.get('/api/pricing', async (_req, res) => {
+    const pricing = await getPricingSettings();
+    return res.json(pricing);
+});
+
+app.get('/api/catalog', async (_req, res) => {
+    const catalog = await getCatalogSettings();
+    return res.json(catalog);
+});
+
+app.post('/api/fare-estimate', async (req, res) => {
+    try {
+        const [pricing, catalog] = await Promise.all([getPricingSettings(), getCatalogSettings()]);
+        const estimate = calculateFareEstimate({
+            pricing,
+            catalog,
+            category: cleanStr(req.body?.category, 30),
+            vehicleType: cleanStr(req.body?.vehicleType, 60),
+            distanceKm: req.body?.distanceKm,
+            rideTime: cleanStr(req.body?.rideTime, 10),
+            drop: cleanStr(req.body?.drop, 120)
+        });
+        return res.json({ ...estimate, currency: pricing.currency });
+    } catch (err) {
+        return sendError(res, err, 'Could not estimate fare');
+    }
 });
 
 app.get('/api/drivers', async (_req, res) => {
@@ -492,6 +586,350 @@ async function requireVerifiedDriverAccount(uid) {
     return { id: snap.id, ...data };
 }
 
+// Driver: read/save profile (server-gated to guarantee consistency & support expiry metadata)
+app.get('/api/driver/profile', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const snap = await adminDb.collection('drivers').doc(req.user.uid).get();
+        if (!snap.exists) return res.json({ profile: null });
+        return res.json({ profile: serializeDoc(snap) });
+    } catch (err) {
+        return sendError(res, err, 'Could not load driver profile');
+    }
+});
+
+app.put('/api/driver/profile', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const uid = req.user.uid;
+        const name = cleanStr(req.body?.name, 80);
+        const usernameRaw = String(req.body?.username ?? '').trim();
+        const username = usernameRaw ? normalizeUsername(usernameRaw) : '';
+        const photoUrl = String(req.body?.photoUrl ?? '').trim();
+        const phone = normalizeIndianPhone(req.body?.phone);
+        const vehicleType = cleanStr(req.body?.vehicleType, 60);
+        const plate = cleanStr(req.body?.plate, 20).toUpperCase();
+        const exp = cleanStr(req.body?.exp, 30);
+        const model = cleanStr(req.body?.model, 80);
+        const license = cleanStr(req.body?.license, 30).toUpperCase();
+        const base = cleanStr(req.body?.base, 100);
+        const languages = cleanStr(req.body?.languages, 120);
+        const bio = cleanStr(req.body?.bio, 300);
+        const vehicleCapacity = Math.min(20, Math.max(0, Number(req.body?.vehicleCapacity) || 0));
+        const rcExpiry = cleanStr(req.body?.rcExpiry, 10);
+        const insuranceExpiry = cleanStr(req.body?.insuranceExpiry, 10);
+        const permitExpiry = cleanStr(req.body?.permitExpiry, 10);
+        const services = Array.isArray(req.body?.services)
+            ? [...new Set(req.body.services.filter((s) => ALLOWED_SERVICES.has(s)))].slice(0, 4)
+            : [];
+
+        if (name.length < 2) return res.status(400).json({ error: 'Full name must be at least 2 characters.' });
+        if (username && !/^[a-z0-9_]{3,30}$/.test(username)) {
+            return res.status(400).json({ error: 'Username must be 3–30 chars (lowercase letters, numbers, _).' });
+        }
+        if (photoUrl && !isValidPhotoUrl(photoUrl)) {
+            return res.status(400).json({ error: 'Invalid profile photo format or size.' });
+        }
+        if (!/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ error: 'Enter a valid 10-digit Indian mobile number.' });
+        if (!VEHICLE_TYPES.has(vehicleType)) return res.status(400).json({ error: 'Select a valid vehicle type.' });
+        if (plate.length < 4) return res.status(400).json({ error: 'Vehicle registration number must be at least 4 characters.' });
+        if (!EXP_OPTIONS.has(exp)) return res.status(400).json({ error: 'Select a valid driving experience option.' });
+        if (base.length < 2) return res.status(400).json({ error: 'Base location must be at least 2 characters.' });
+        if (services.length === 0) return res.status(400).json({ error: 'Select at least one service.' });
+
+        const dateRe = /^$|^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+        if (!dateRe.test(rcExpiry) || !dateRe.test(insuranceExpiry) || !dateRe.test(permitExpiry)) {
+            return res.status(400).json({ error: 'Expiry dates must be in YYYY-MM-DD format.' });
+        }
+
+        if (username) {
+            const conflict = await adminDb.collection('drivers').where('username', '==', username).limit(2).get();
+            if (conflict.docs.some((d) => d.id !== uid)) {
+                return res.status(409).json({ error: `Username @${username} is already taken.` });
+            }
+        }
+
+        const ref = adminDb.collection('drivers').doc(uid);
+        const snap = await ref.get();
+        const isUpdate = snap.exists;
+        const payload = {
+            name, username, photoUrl, phone, vehicleType, plate, exp, model,
+            license, base, languages, bio, services,
+            vehicleCapacity, rcExpiry, insuranceExpiry, permitExpiry,
+            updatedAt: FieldValue.serverTimestamp()
+        };
+
+        if (isUpdate) {
+            await ref.update(payload);
+        } else {
+            await ref.set({
+                ...payload,
+                ownerId: uid,
+                email: req.user.email || '',
+                availability: 'available',
+                verificationStatus: 'pending',
+                adminNote: '',
+                createdAt: FieldValue.serverTimestamp()
+            });
+            await logActivity({
+                type: 'driver',
+                action: 'registered',
+                summary: `New driver registered: ${name} (${plate})`,
+                actorEmail: req.user.email || uid,
+                entityId: uid
+            });
+        }
+
+        const saved = await ref.get();
+        return res.status(isUpdate ? 200 : 201).json({ profile: serializeDoc(saved) });
+    } catch (err) {
+        return sendError(res, err, 'Could not save driver profile');
+    }
+});
+
+// Driver: availability toggle (available | busy | offline)
+app.patch('/api/driver/availability', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const availability = cleanStr(req.body?.availability, 20).toLowerCase();
+        if (!AVAILABILITY_STATUSES.has(availability)) {
+            return res.status(400).json({ error: 'Invalid availability status. Use available, busy, or offline.' });
+        }
+        const ref = adminDb.collection('drivers').doc(req.user.uid);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Complete driver registration first.' });
+        await ref.update({ availability, updatedAt: FieldValue.serverTimestamp() });
+        await logActivity({
+            type: 'driver',
+            action: 'availability',
+            summary: `${snap.data().name || 'Driver'} set status to ${availability.toUpperCase()}`,
+            actorEmail: req.user.email || req.user.uid,
+            entityId: req.user.uid
+        });
+        return res.json({ availability });
+    } catch (err) {
+        return sendError(res, err, 'Could not update availability');
+    }
+});
+
+// Driver: share live GPS location for proximity-based bhara matching
+app.post('/api/driver/location', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const coords = sanitizeCoordPair(req.body?.lat, req.body?.lng);
+        if (!coords) {
+            return res.status(400).json({ error: 'Valid latitude and longitude are required.' });
+        }
+        const ref = adminDb.collection('drivers').doc(req.user.uid);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Complete driver registration first.' });
+        const headingRaw = Number(req.body?.heading);
+        const heading = Number.isFinite(headingRaw) ? Math.round(((headingRaw % 360) + 360) % 360) : null;
+        await ref.update({
+            lastLat: coords.lat,
+            lastLng: coords.lng,
+            lastHeading: heading,
+            locationUpdatedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        return res.json({ ok: true, lat: coords.lat, lng: coords.lng, heading });
+    } catch (err) {
+        return sendError(res, err, 'Could not update live location');
+    }
+});
+
+// Driver: stream live GPS position onto an active assigned trip so customer can track navigation
+app.post('/api/driver/trips/:id/location', requireAuthenticatedUser, async (req, res) => {
+    try {
+        await requireVerifiedDriverAccount(req.user.uid);
+        const tripId = cleanStr(req.params.id, 128);
+        const coords = sanitizeCoordPair(req.body?.lat, req.body?.lng);
+        if (!coords) {
+            return res.status(400).json({ error: 'Valid latitude and longitude are required.' });
+        }
+        const ref = adminDb.collection('trips').doc(tripId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Trip not found.' });
+        const trip = snap.data();
+        if (trip.assignedDriverId !== req.user.uid) {
+            return res.status(403).json({ error: 'Only the assigned driver can share trip location.' });
+        }
+        if (!['assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(trip.status)) {
+            return res.status(400).json({ error: 'Live tracking is only active during an ongoing trip.' });
+        }
+        const headingRaw = Number(req.body?.heading);
+        const heading = Number.isFinite(headingRaw) ? Math.round(((headingRaw % 360) + 360) % 360) : null;
+        const speedRaw = Number(req.body?.speed);
+        const speed = Number.isFinite(speedRaw) && speedRaw >= 0 ? Math.round(speedRaw * 10) / 10 : null;
+
+        await Promise.all([
+            ref.update({
+                driverLat: coords.lat,
+                driverLng: coords.lng,
+                driverHeading: heading,
+                driverSpeed: speed,
+                driverLocationUpdatedAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp()
+            }),
+            adminDb.collection('drivers').doc(req.user.uid).update({
+                lastLat: coords.lat,
+                lastLng: coords.lng,
+                lastHeading: heading,
+                locationUpdatedAt: FieldValue.serverTimestamp()
+            }).catch(() => {})
+        ]);
+        return res.json({ ok: true, lat: coords.lat, lng: coords.lng, heading, speed });
+    } catch (err) {
+        return sendError(res, err, 'Could not update trip location');
+    }
+});
+
+// Driver: strict trip lifecycle transitions (supports driver_arriving + cancellationReason)
+app.post('/api/driver/trips/:id/status', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const driver = await requireVerifiedDriverAccount(req.user.uid);
+        const tripId = cleanStr(req.params.id, 128);
+        const nextStatus = cleanStr(req.body?.status, 30);
+        const cancellationReason = cleanStr(req.body?.cancellationReason, 200);
+
+        const ref = adminDb.collection('trips').doc(tripId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Trip not found.' });
+        const trip = snap.data();
+
+        if (trip.assignedDriverId !== req.user.uid) {
+            return res.status(403).json({ error: 'Only the assigned driver can update this trip.' });
+        }
+        if (!isValidDriverTransition(trip.status, nextStatus)) {
+            return res.status(400).json({ error: `Cannot change trip from ${trip.status} to ${nextStatus}.` });
+        }
+        if (nextStatus === 'cancelled' && cancellationReason.length < 3) {
+            return res.status(400).json({ error: 'Please provide a brief cancellation/decline reason.' });
+        }
+
+        const updates = {
+            status: nextStatus,
+            updatedAt: FieldValue.serverTimestamp()
+        };
+        if (nextStatus === 'cancelled') {
+            updates.cancellationReason = cancellationReason;
+            updates.cancelledBy = 'driver';
+            updates.cancelledAt = FieldValue.serverTimestamp();
+        }
+        if (nextStatus === 'completed') {
+            updates.completedAt = FieldValue.serverTimestamp();
+        }
+        await ref.update(updates);
+
+        // Auto-sync driver availability on active trip / completion
+        const driverRef = adminDb.collection('drivers').doc(req.user.uid);
+        if (nextStatus === 'in_progress' || nextStatus === 'driver_arriving') {
+            await driverRef.update({ availability: 'busy', updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+        } else if (nextStatus === 'completed') {
+            await driverRef.update({ availability: 'available', updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+        }
+
+        await syncLinkedBookingStatus(tripId, nextStatus, {
+            cancellationReason,
+            cancelledBy: 'driver'
+        });
+
+        await logActivity({
+            type: 'trip',
+            action: `driver_${nextStatus}`,
+            summary: `${driver.name || 'Driver'} marked trip ${trip.pickup} → ${trip.drop} as ${nextStatus.toUpperCase()}${nextStatus === 'cancelled' ? ` (${cancellationReason})` : ''}`,
+            actorEmail: req.user.email || req.user.uid,
+            entityId: tripId
+        });
+
+        const updated = await ref.get();
+        return res.json(serializeDoc(updated));
+    } catch (err) {
+        return sendError(res, err, 'Could not update trip status');
+    }
+});
+
+// Driver: private verification documents (DL, RC, Permit, Insurance, Vehicle Photo)
+app.get('/api/driver/documents', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const snap = await adminDb.collection('driver_documents')
+            .where('driverId', '==', req.user.uid)
+            .get();
+        const docs = snap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        return res.json({ documents: docs });
+    } catch (err) {
+        return sendError(res, err, 'Could not load documents');
+    }
+});
+
+app.post('/api/driver/documents', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const uid = req.user.uid;
+        const docType = cleanStr(req.body?.docType, 30).toLowerCase();
+        const fileName = cleanStr(req.body?.fileName, 120) || `${docType}.jpg`;
+        const mimeType = cleanStr(req.body?.mimeType, 60).toLowerCase();
+        const dataUrl = String(req.body?.dataUrl ?? '').trim();
+
+        const check = isValidDocumentUpload({ docType, mimeType, dataUrl });
+        if (!check.ok) return res.status(400).json({ error: check.error });
+
+        const driverSnap = await adminDb.collection('drivers').doc(uid).get();
+        if (!driverSnap.exists) {
+            return res.status(400).json({ error: 'Submit your driver profile before uploading documents.' });
+        }
+
+        // Replace existing doc of the same type for this driver
+        const existingSnap = await adminDb.collection('driver_documents')
+            .where('driverId', '==', uid)
+            .where('docType', '==', docType)
+            .get();
+        const batch = adminDb.batch();
+        existingSnap.docs.forEach((d) => batch.delete(d.ref));
+        const newRef = adminDb.collection('driver_documents').doc();
+        batch.set(newRef, {
+            driverId: uid,
+            driverName: cleanStr(driverSnap.data().name, 80),
+            docType,
+            fileName,
+            mimeType,
+            dataUrl,
+            sizeBytes: Math.round((dataUrl.length * 3) / 4),
+            status: 'pending',
+            reviewNote: '',
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await batch.commit();
+
+        await logActivity({
+            type: 'driver',
+            action: 'document_uploaded',
+            summary: `${driverSnap.data().name || 'Driver'} uploaded ${docType.toUpperCase()} document`,
+            actorEmail: req.user.email || uid,
+            entityId: uid
+        });
+
+        const created = await newRef.get();
+        return res.status(201).json({ document: serializeDoc(created) });
+    } catch (err) {
+        return sendError(res, err, 'Could not upload document');
+    }
+});
+
+app.delete('/api/driver/documents/:id', requireAuthenticatedUser, async (req, res) => {
+    try {
+        const docId = cleanStr(req.params.id, 128);
+        const ref = adminDb.collection('driver_documents').doc(docId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Document not found.' });
+        if (snap.data().driverId !== req.user.uid) {
+            return res.status(403).json({ error: 'Cannot delete another driver document.' });
+        }
+        await ref.delete();
+        return res.json({ deleted: true, id: docId });
+    } catch (err) {
+        return sendError(res, err, 'Could not delete document');
+    }
+});
+
 app.get('/api/driver/summary', requireAuthenticatedUser, async (req, res) => {
     try {
         const uid = req.user.uid;
@@ -501,7 +939,7 @@ app.get('/api/driver/summary', requireAuthenticatedUser, async (req, res) => {
         ]);
         const myTrips = allTripsSnap.docs.map(serializeDoc);
         const completedTrips = myTrips.filter((t) => t.status === 'completed');
-        const activeTrips = myTrips.filter((t) => ['assigned', 'accepted', 'in_progress'].includes(t.status)).length;
+        const activeTrips = myTrips.filter((t) => ['assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status)).length;
         const totalEarnings = completedTrips.reduce((sum, t) => sum + (Number(t.fare) || 0), 0);
 
         const reviews = reviewsSnap.docs
@@ -522,23 +960,68 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
     try {
         const uid = req.user.uid;
         const drvSnap = await adminDb.collection('drivers').doc(uid).get();
-        const isVerified = drvSnap.exists && drvSnap.data()?.verificationStatus === 'verified';
+        const drvData = drvSnap.exists ? drvSnap.data() : null;
+        const isVerified = Boolean(drvData && drvData.verificationStatus === 'verified');
         if (!isVerified) {
-            return res.json({ verified: false, availableVara: [], myOfferedVara: [] });
+            return res.json({ verified: false, availableVara: [], myOfferedVara: [], driverLocation: null });
         }
 
-        const [openTripsSnap, openVaraSnap, myVaraSnap] = await Promise.all([
+        const liveCoords = sanitizeCoordPair(drvData.lastLat, drvData.lastLng);
+        const driverCoords = liveCoords || findLandmarkCoords(drvData.base || 'Darjeeling');
+        const PROXIMITY_RADIUS_KM = 10;
+
+        const withProximity = (item, pickupLat, pickupLng) => {
+            const pCoords = sanitizeCoordPair(pickupLat, pickupLng) || findLandmarkCoords(item.pickup);
+            const distKm = (driverCoords && pCoords)
+                ? haversineKm(driverCoords.lat, driverCoords.lng, pCoords.lat, pCoords.lng)
+                : null;
+            return {
+                ...item,
+                pickupLat: pCoords ? pCoords.lat : null,
+                pickupLng: pCoords ? pCoords.lng : null,
+                distanceFromDriverKm: distKm,
+                nearby: distKm !== null ? distKm <= PROXIMITY_RADIUS_KM : false
+            };
+        };
+
+        const [openTripsSnap, openVaraSnap, openBookingsSnap, myVaraSnap] = await Promise.all([
             adminDb.collection('trips').where('status', '==', 'open').get(),
             adminDb.collection('vara').where('status', '==', 'open').get(),
+            adminDb.collection('bookings').where('status', '==', 'open_bhara').get(),
             adminDb.collection('vara').where('offeredByDriverId', '==', uid).get()
         ]);
+
+        const openCustomerBhara = openBookingsSnap.docs
+            .map(serializeDoc)
+            .filter((b) => !b.tripId)
+            .map((b) => withProximity({
+                id: b.id,
+                source: 'booking',
+                bookingRef: b.bookingRef || '',
+                customerName: b.customerName || 'Guest',
+                category: b.category || 'point_to_point',
+                passengers: Number(b.passengers || 2),
+                luggage: Number(b.luggage ?? 1),
+                pickup: b.pickup || '',
+                drop: b.drop || '',
+                tripDate: b.rideDate || '',
+                tripTime: b.rideTime || '',
+                vehicleType: b.vehicleType || 'Any Cab',
+                fare: Number(b.estimatedFare || 0),
+                distanceKm: b.distanceKm ?? null,
+                notes: b.notes || '',
+                offeredByName: b.bookingRef ? `Customer Ride • ${b.bookingRef}` : 'Customer Ride',
+                isMine: false,
+                createdAt: b.createdAt || ''
+            }, b.pickupLat, b.pickupLng));
 
         const openDispatch = openTripsSnap.docs
             .map(serializeDoc)
             .filter((t) => !t.assignedDriverId)
-            .map((t) => ({
+            .map((t) => withProximity({
                 id: t.id,
                 source: 'trip',
+                bookingRef: t.bookingRef || '',
                 pickup: t.pickup || '',
                 drop: t.drop || '',
                 tripDate: t.tripDate || '',
@@ -549,11 +1032,11 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
                 offeredByName: 'Official Dispatch',
                 isMine: false,
                 createdAt: t.createdAt || ''
-            }));
+            }, t.pickupLat, t.pickupLng));
 
         const openDriverVara = openVaraSnap.docs
             .map(serializeDoc)
-            .map((v) => ({
+            .map((v) => withProximity({
                 id: v.id,
                 source: 'vara',
                 pickup: v.pickup || '',
@@ -566,16 +1049,29 @@ app.get('/api/driver/vara', requireAuthenticatedUser, async (req, res) => {
                 offeredByName: v.offeredByDriverName || 'Partner Driver',
                 isMine: v.offeredByDriverId === uid,
                 createdAt: v.createdAt || ''
-            }));
+            }, v.pickupLat, v.pickupLng));
 
-        const availableVara = [...openDispatch, ...openDriverVara]
-            .sort((a, b) => `${a.tripDate} ${a.tripTime}`.localeCompare(`${b.tripDate} ${b.tripTime}`));
+        // Sort closest pickup first, then newest customer bhara first
+        const availableVara = [...openCustomerBhara, ...openDispatch, ...openDriverVara]
+            .sort((a, b) => {
+                const da = a.distanceFromDriverKm ?? 9999;
+                const db = b.distanceFromDriverKm ?? 9999;
+                if (da !== db) return da - db;
+                if (a.source === 'booking' && b.source !== 'booking') return -1;
+                if (b.source === 'booking' && a.source !== 'booking') return 1;
+                return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+            });
 
         const myOfferedVara = myVaraSnap.docs
             .map(serializeDoc)
             .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
-        return res.json({ verified: true, availableVara, myOfferedVara });
+        return res.json({
+            verified: true,
+            availableVara,
+            myOfferedVara,
+            driverLocation: driverCoords ? { ...driverCoords, isLive: Boolean(liveCoords) } : null
+        });
     } catch (err) {
         return sendError(res, err, 'Could not load Vara board');
     }
@@ -643,7 +1139,7 @@ app.post('/api/driver/vara/:source/:id/claim', requireAuthenticatedUser, async (
         const driver = await requireVerifiedDriverAccount(req.user.uid);
         const source = cleanStr(req.params.source, 20);
         const itemId = cleanStr(req.params.id, 128);
-        if (source !== 'trip' && source !== 'vara') {
+        if (source !== 'trip' && source !== 'vara' && source !== 'booking') {
             return res.status(400).json({ error: 'Invalid vara source' });
         }
 
@@ -658,6 +1154,89 @@ app.post('/api/driver/vara/:source/:id/claim', requireAuthenticatedUser, async (
             assignedDriverPlate: cleanStr(driver.plate, 20),
             assignedDriverPhone: normPhone
         };
+
+        if (source === 'booking') {
+            const bookingRefDoc = adminDb.collection('bookings').doc(itemId);
+            const newTripRef = adminDb.collection('trips').doc();
+            const fallbackDate = new Date().toISOString().split('T')[0];
+
+            const claimedBooking = await adminDb.runTransaction(async (tx) => {
+                const snap = await tx.get(bookingRefDoc);
+                if (!snap.exists) {
+                    const e = new Error('Ride request not found');
+                    e.statusCode = 404;
+                    throw e;
+                }
+                const b = snap.data();
+                if (b.status !== 'open_bhara' || b.tripId) {
+                    const e = new Error('This bhara was already claimed by another driver.');
+                    e.statusCode = 409;
+                    throw e;
+                }
+                const tripDate = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(b.rideDate || '')
+                    ? b.rideDate
+                    : fallbackDate;
+                const tripTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.rideTime || '')
+                    ? b.rideTime
+                    : '09:00';
+                const drvLat = sanitizeCoordPair(driver.lastLat, driver.lastLng);
+                const pCoords = sanitizeCoordPair(b.pickupLat, b.pickupLng) || findLandmarkCoords(b.pickup);
+                const dCoords = sanitizeCoordPair(b.dropLat, b.dropLng) || findLandmarkCoords(b.drop);
+                const metaLine = `${b.passengers ? `${b.passengers} pax` : ''}${b.luggage !== undefined ? `, ${b.luggage} bags` : ''}`;
+                const combinedNotes = cleanStr([b.bookingRef ? `Ref: ${b.bookingRef}` : '', metaLine, b.notes || ''].filter(Boolean).join(' | '), 400);
+
+                tx.set(newTripRef, {
+                    customerName: cleanStr(b.customerName, 80),
+                    customerPhone: cleanStr(b.customerPhone, 15),
+                    pickup: cleanStr(b.pickup, 120),
+                    drop: cleanStr(b.drop, 120),
+                    pickupLat: pCoords ? pCoords.lat : null,
+                    pickupLng: pCoords ? pCoords.lng : null,
+                    dropLat: dCoords ? dCoords.lat : null,
+                    dropLng: dCoords ? dCoords.lng : null,
+                    driverLat: drvLat ? drvLat.lat : null,
+                    driverLng: drvLat ? drvLat.lng : null,
+                    driverHeading: driver.lastHeading ?? null,
+                    driverLocationUpdatedAt: drvLat ? FieldValue.serverTimestamp() : null,
+                    tripDate,
+                    tripTime,
+                    vehicleType: cleanStr(b.vehicleType || driver.vehicleType || 'Any Cab', 60),
+                    fare: Number(b.estimatedFare || 0),
+                    bookingRef: b.bookingRef || '',
+                    category: b.category || 'point_to_point',
+                    notes: combinedNotes,
+                    status: 'accepted',
+                    ...assignment,
+                    createdBy: 'open_bhara',
+                    createdAt: FieldValue.serverTimestamp(),
+                    updatedAt: FieldValue.serverTimestamp()
+                });
+                tx.update(bookingRefDoc, {
+                    status: 'accepted',
+                    tripId: newTripRef.id,
+                    assignedDriverId: driver.id,
+                    assignedDriverName: assignment.assignedDriverName,
+                    assignedDriverPlate: assignment.assignedDriverPlate,
+                    updatedAt: FieldValue.serverTimestamp()
+                });
+                return b;
+            });
+
+            await adminDb.collection('drivers').doc(driver.id).update({
+                availability: 'busy',
+                updatedAt: FieldValue.serverTimestamp()
+            }).catch(() => {});
+
+            await logActivity({
+                type: 'vara',
+                action: 'claimed_open_bhara',
+                summary: `${driver.name} claimed open bhara ${claimedBooking.bookingRef || ''}: ${claimedBooking.pickup} → ${claimedBooking.drop}`,
+                actorEmail: req.user.email,
+                entityId: newTripRef.id
+            });
+
+            return res.json({ claimed: true, tripId: newTripRef.id, bookingRef: claimedBooking.bookingRef || '' });
+        }
 
         if (source === 'trip') {
             const tripRef = adminDb.collection('trips').doc(itemId);
@@ -792,6 +1371,17 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
         const rideTime = cleanStr(req.body?.rideTime || 'Not specified', 20);
         const rawNotes = cleanStr(req.body?.notes, 300);
         const preferredDriverId = cleanStr(req.body?.preferredDriverId, 128);
+        const rawCategory = cleanStr(req.body?.category, 30).toLowerCase();
+        const category = BOOKING_CATEGORIES.has(rawCategory) ? rawCategory : 'point_to_point';
+        const vehicleType = cleanStr(req.body?.vehicleType || '', 60);
+        const passengersRaw = Number(req.body?.passengers);
+        const passengers = Number.isFinite(passengersRaw) ? Math.min(12, Math.max(1, Math.round(passengersRaw))) : 2;
+        const luggageRaw = Number(req.body?.luggage);
+        const luggage = Number.isFinite(luggageRaw) ? Math.min(10, Math.max(0, Math.round(luggageRaw))) : 1;
+        const distanceRaw = Number(req.body?.distanceKm);
+        const distanceKm = Number.isFinite(distanceRaw) && distanceRaw > 0 && distanceRaw <= 1000
+            ? Math.round(distanceRaw * 10) / 10
+            : null;
 
         if (customerName.length < 2 || pickup.length < 2 || drop.length < 2) {
             return res.status(400).json({ error: 'Please provide valid name, pickup, and drop locations.' });
@@ -800,7 +1390,22 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
             return res.status(400).json({ error: 'Invalid phone number format.' });
         }
 
-        const settings = await getDispatchSettings();
+        const [settings, pricing, catalog] = await Promise.all([
+            getDispatchSettings(),
+            getPricingSettings(),
+            getCatalogSettings()
+        ]);
+
+        const fareEst = calculateFareEstimate({
+            pricing,
+            catalog,
+            category,
+            vehicleType,
+            distanceKm,
+            rideTime,
+            drop
+        });
+
         let preferredDriverName = '';
         let whatsappTarget = COMPANY_WHATSAPP;
         let targetType = 'company';
@@ -823,16 +1428,37 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
             }
         }
 
+        const pCoords = sanitizeCoordPair(req.body?.pickupLat, req.body?.pickupLng) || findLandmarkCoords(pickup);
+        const dCoords = sanitizeCoordPair(req.body?.dropLat, req.body?.dropLng) || findLandmarkCoords(drop);
+
+        const bookingRef = generateBookingRef();
         const ref = await adminDb.collection('bookings').add({
+            bookingRef,
             customerName,
             customerPhone,
             pickup,
             drop,
+            pickupLat: pCoords ? pCoords.lat : null,
+            pickupLng: pCoords ? pCoords.lng : null,
+            dropLat: dCoords ? dCoords.lat : null,
+            dropLng: dCoords ? dCoords.lng : null,
             rideDate,
             rideTime,
+            category,
+            vehicleType,
+            passengers,
+            luggage,
+            distanceKm,
+            estimatedFare: fareEst.estimatedFare,
+            fareBreakdown: fareEst.breakdown,
             notes,
-            status: 'pending',
+            status: 'open_bhara',
             tripId: '',
+            assignedDriverId: '',
+            assignedDriverName: '',
+            assignedDriverPlate: '',
+            cancellationReason: '',
+            cancelledBy: '',
             source: 'web',
             createdAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp()
@@ -840,15 +1466,27 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
 
         await logActivity({
             type: 'booking',
-            action: 'received',
-            summary: `New booking from ${customerName}: ${pickup} → ${drop} (${rideDate} ${rideTime})${preferredDriverName ? ` • Driver: ${preferredDriverName}` : ''}`,
+            action: 'open_bhara',
+            summary: `Open Bhara ${bookingRef} from ${customerName}: ${pickup} → ${drop} (${rideDate} ${rideTime}, ${passengers} pax${fareEst.estimatedFare ? `, fare ₹${fareEst.estimatedFare}` : ''})`,
             actorEmail: 'customer-web',
             entityId: ref.id
         });
 
         return res.status(201).json({
             id: ref.id,
-            status: 'pending',
+            bookingRef,
+            status: 'open_bhara',
+            category,
+            vehicleType,
+            passengers,
+            luggage,
+            pickupLat: pCoords ? pCoords.lat : null,
+            pickupLng: pCoords ? pCoords.lng : null,
+            dropLat: dCoords ? dCoords.lat : null,
+            dropLng: dCoords ? dCoords.lng : null,
+            estimatedFare: fareEst.estimatedFare,
+            fareBreakdown: fareEst.breakdown,
+            fallbackWhatsApp: COMPANY_WHATSAPP,
             bookingWhatsAppMode: settings.bookingWhatsAppMode,
             whatsappTarget,
             targetType,
@@ -859,17 +1497,181 @@ app.post('/api/bookings', bookingRateLimit, async (req, res) => {
     }
 });
 
+// Public booking lookup by unique reference (+ phone verification if phone was stored)
+app.get('/api/bookings/lookup', bookingRateLimit, async (req, res) => {
+    try {
+        const refCode = cleanStr(req.query?.ref, 20).toUpperCase();
+        const phone = cleanStr(req.query?.phone, 20);
+        if (!/^DT-[A-Z0-9]{6}$/.test(refCode)) {
+            return res.status(400).json({ error: 'Enter a valid booking reference (e.g. DT-AB12CD).' });
+        }
+        const snap = await adminDb.collection('bookings').where('bookingRef', '==', refCode).limit(1).get();
+        if (snap.empty) return res.status(404).json({ error: 'Booking not found.' });
+        const b = serializeDoc(snap.docs[0]);
+        if (b.customerPhone && !phonesMatch(b.customerPhone, phone)) {
+            return res.status(403).json({ error: 'Please enter the phone number (or last 4 digits) used when booking.' });
+        }
+
+        const pCoords = sanitizeCoordPair(b.pickupLat, b.pickupLng) || findLandmarkCoords(b.pickup);
+        const dCoords = sanitizeCoordPair(b.dropLat, b.dropLng) || findLandmarkCoords(b.drop);
+
+        let tripInfo = null;
+        if (b.tripId) {
+            const tripSnap = await adminDb.collection('trips').doc(b.tripId).get();
+            if (tripSnap.exists) {
+                const t = serializeDoc(tripSnap);
+                let driverLocation = sanitizeCoordPair(t.driverLat, t.driverLng);
+                let driverLocationUpdatedAt = t.driverLocationUpdatedAt || null;
+                let driverHeading = t.driverHeading ?? null;
+                let driverPhotoUrl = '';
+                let driverModel = '';
+
+                if (t.assignedDriverId) {
+                    const drvSnap = await adminDb.collection('drivers').doc(t.assignedDriverId).get();
+                    if (drvSnap.exists) {
+                        const drv = serializeDoc(drvSnap);
+                        driverPhotoUrl = drv.photoUrl || '';
+                        driverModel = drv.model || '';
+                        if (!driverLocation) {
+                            driverLocation = sanitizeCoordPair(drv.lastLat, drv.lastLng);
+                            driverHeading = drv.lastHeading ?? null;
+                            driverLocationUpdatedAt = drv.locationUpdatedAt || null;
+                        }
+                    }
+                }
+
+                const targetCoords = t.status === 'in_progress' ? dCoords : pCoords;
+                const distanceToTargetKm = (driverLocation && targetCoords)
+                    ? haversineKm(driverLocation.lat, driverLocation.lng, targetCoords.lat, targetCoords.lng)
+                    : null;
+
+                tripInfo = {
+                    status: t.status,
+                    fare: t.fare,
+                    assignedDriverName: t.assignedDriverName || '',
+                    assignedDriverPlate: t.assignedDriverPlate || '',
+                    vehicleType: t.vehicleType || '',
+                    driverModel,
+                    driverPhotoUrl,
+                    driverLocation: driverLocation
+                        ? { ...driverLocation, heading: driverHeading, updatedAt: driverLocationUpdatedAt }
+                        : null,
+                    distanceToTargetKm
+                };
+            }
+        }
+        return res.json({
+            booking: {
+                bookingRef: b.bookingRef,
+                status: b.status,
+                customerName: b.customerName,
+                pickup: b.pickup,
+                drop: b.drop,
+                pickupLat: pCoords ? pCoords.lat : null,
+                pickupLng: pCoords ? pCoords.lng : null,
+                dropLat: dCoords ? dCoords.lat : null,
+                dropLng: dCoords ? dCoords.lng : null,
+                rideDate: b.rideDate,
+                rideTime: b.rideTime,
+                category: b.category || 'point_to_point',
+                vehicleType: b.vehicleType || '',
+                passengers: b.passengers || 2,
+                luggage: b.luggage ?? 1,
+                estimatedFare: b.estimatedFare ?? null,
+                fareBreakdown: b.fareBreakdown || '',
+                fallbackWhatsApp: COMPANY_WHATSAPP,
+                cancellationReason: b.cancellationReason || '',
+                cancelledBy: b.cancelledBy || '',
+                createdAt: b.createdAt,
+                trip: tripInfo
+            }
+        });
+    } catch (err) {
+        return sendError(res, err, 'Could not look up booking');
+    }
+});
+
+// Public customer cancellation (requires ref + phone verification if phone was stored)
+app.post('/api/bookings/:ref/cancel', bookingRateLimit, async (req, res) => {
+    try {
+        const refCode = cleanStr(req.params.ref, 20).toUpperCase();
+        const phone = cleanStr(req.body?.phone, 20);
+        const reason = cleanStr(req.body?.reason, 200) || 'Cancelled by customer';
+        if (!/^DT-[A-Z0-9]{6}$/.test(refCode)) {
+            return res.status(400).json({ error: 'Invalid booking reference.' });
+        }
+        const snap = await adminDb.collection('bookings').where('bookingRef', '==', refCode).limit(1).get();
+        if (snap.empty) return res.status(404).json({ error: 'Booking not found.' });
+        const docRef = snap.docs[0].ref;
+        const b = snap.docs[0].data();
+        if (b.customerPhone && !phonesMatch(b.customerPhone, phone)) {
+            return res.status(403).json({ error: 'Phone number does not match this booking.' });
+        }
+        if (['in_progress', 'completed', 'cancelled', 'rejected'].includes(b.status)) {
+            return res.status(400).json({ error: `Cannot cancel a booking that is already ${b.status}.` });
+        }
+        await docRef.update({
+            status: 'cancelled',
+            cancellationReason: reason,
+            cancelledBy: 'customer',
+            cancelledAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        if (b.tripId) {
+            const tripRef = adminDb.collection('trips').doc(b.tripId);
+            const tripSnap = await tripRef.get();
+            if (tripSnap.exists && ['open', 'assigned', 'accepted'].includes(tripSnap.data().status)) {
+                await tripRef.update({
+                    status: 'cancelled',
+                    cancellationReason: reason,
+                    cancelledBy: 'customer',
+                    cancelledAt: FieldValue.serverTimestamp(),
+                    updatedAt: FieldValue.serverTimestamp()
+                });
+            }
+        }
+        await logActivity({
+            type: 'booking',
+            action: 'cancelled_by_customer',
+            summary: `Customer cancelled booking ${refCode}: ${b.pickup} → ${b.drop} (${reason})`,
+            actorEmail: 'customer-web',
+            entityId: docRef.id
+        });
+        return res.json({ bookingRef: refCode, status: 'cancelled', cancellationReason: reason });
+    } catch (err) {
+        return sendError(res, err, 'Could not cancel booking');
+    }
+});
+
 // --- Protected Super Admin API ---
 app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
     try {
-        const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap, settings] = await Promise.all([
+        const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap, docsSnap, settings, pricing, catalog] = await Promise.all([
             adminDb.collection('drivers').get(),
             adminDb.collection('trips').get(),
             adminDb.collection('bookings').get(),
             adminDb.collection('reviews').get(),
             adminDb.collection('activities').orderBy('createdAt', 'desc').limit(100).get(),
-            getDispatchSettings()
+            adminDb.collection('driver_documents').select('driverId', 'docType', 'status').get(),
+            getDispatchSettings(),
+            getPricingSettings(),
+            getCatalogSettings()
         ]);
+
+        const docsByDriver = new Map();
+        let pendingDocsCount = 0;
+        docsSnap.docs.forEach((docSnap) => {
+            const data = docSnap.data() || {};
+            if (data.status === 'pending') pendingDocsCount += 1;
+            const dId = data.driverId;
+            if (!dId) return;
+            const entry = docsByDriver.get(dId) || { total: 0, approved: 0, pending: 0, rejected: 0 };
+            entry.total += 1;
+            if (data.status === 'approved') entry.approved += 1;
+            else if (data.status === 'rejected') entry.rejected += 1;
+            else entry.pending += 1;
+            docsByDriver.set(dId, entry);
+        });
 
         const trips = tripsSnap.docs
             .map(serializeDoc)
@@ -890,8 +1692,10 @@ app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
                 const s = statsMap.get(d.id) || { tripsCompleted: 0, reviewCount: 0, avgRating: 0 };
                 return {
                     ...d,
+                    availability: AVAILABILITY_STATUSES.has(d.availability) ? d.availability : 'available',
                     bio: d.bio || '',
                     languages: d.languages || '',
+                    docsSummary: docsByDriver.get(d.id) || { total: 0, approved: 0, pending: 0, rejected: 0 },
                     tripsCompleted: s.tripsCompleted,
                     reviewCount: s.reviewCount,
                     avgRating: s.avgRating
@@ -905,30 +1709,208 @@ app.get('/api/admin/overview', requireSuperAdmin, async (_req, res) => {
             driverName: driverNameMap.get(r.driverId) || 'Driver'
         }));
 
-        const bRank = { pending: 0, accepted: 1, converted: 2, rejected: 3 };
+        const bRank = { open_bhara: 0, pending: 1, confirmed: 2, accepted: 3, assigned: 4, driver_arriving: 5, in_progress: 6, converted: 7, completed: 8, cancelled: 9, rejected: 10 };
         const bookings = bookingsSnap.docs
             .map(serializeDoc)
-            .sort((a, b) => (bRank[a.status] ?? 9) - (bRank[b.status] ?? 9)
+            .sort((a, b) => (bRank[a.status] ?? 11) - (bRank[b.status] ?? 11)
                 || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
         const activities = activitiesSnap.docs.map(serializeDoc);
+        const totalRevenue = trips
+            .filter((t) => t.status === 'completed')
+            .reduce((sum, t) => sum + (Number(t.fare) || 0), 0);
 
         const stats = {
             totalDrivers: drivers.length,
             verifiedDrivers: drivers.filter((d) => d.verificationStatus === 'verified').length,
+            availableDrivers: drivers.filter((d) => d.verificationStatus === 'verified' && d.availability === 'available').length,
             pendingDrivers: drivers.filter((d) => d.verificationStatus === 'pending').length,
             rejectedDrivers: drivers.filter((d) => d.verificationStatus === 'rejected').length,
+            pendingDocuments: pendingDocsCount,
             totalTrips: trips.length,
             completedTrips: trips.filter((t) => t.status === 'completed').length,
-            activeTrips: trips.filter((t) => ['open', 'assigned', 'accepted', 'in_progress'].includes(t.status)).length,
-            pendingBookings: bookings.filter((b) => b.status === 'pending').length,
+            cancelledTrips: trips.filter((t) => t.status === 'cancelled').length,
+            activeTrips: trips.filter((t) => ['open', 'assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status)).length,
+            pendingBookings: bookings.filter((b) => b.status === 'pending' || b.status === 'open_bhara').length,
             totalBookings: bookings.length,
-            totalReviews: reviews.length
+            totalReviews: reviews.length,
+            totalRevenue
         };
 
-        return res.json({ stats, settings, drivers, trips, bookings, reviews: reviewsWithNames, activities });
+        return res.json({ stats, settings, pricing, catalog, drivers, trips, bookings, reviews: reviewsWithNames, activities });
     } catch (err) {
         return sendError(res, err, 'Failed to load admin overview');
+    }
+});
+
+// Admin: Pricing rules CRUD
+app.patch('/api/admin/pricing', requireSuperAdmin, async (req, res) => {
+    try {
+        const nextPricing = sanitizePricing(req.body);
+        await adminDb.collection('settings').doc('pricing').set({
+            ...nextPricing,
+            updatedBy: req.adminUser.email,
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'settings',
+            action: 'pricing_updated',
+            summary: `Updated fare rules: Base ₹${nextPricing.baseFare}, ₹${nextPricing.perKmRate}/km, Min ₹${nextPricing.minimumFare}, Hill +${nextPricing.hillSurchargePercent}%, Night +${nextPricing.nightSurchargePercent}%`,
+            actorEmail: req.adminUser.email,
+            entityId: 'pricing'
+        });
+        return res.json(nextPricing);
+    } catch (err) {
+        return sendError(res, err, 'Failed to update pricing rules');
+    }
+});
+
+// Admin: Sightseeing, Transfer & Hyperlocal catalog CRUD
+app.put('/api/admin/catalog', requireSuperAdmin, async (req, res) => {
+    try {
+        const nextCatalog = sanitizeCatalog(req.body);
+        await adminDb.collection('settings').doc('catalog').set({
+            ...nextCatalog,
+            updatedBy: req.adminUser.email,
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'settings',
+            action: 'catalog_updated',
+            summary: `Updated routes catalog (${nextCatalog.sightseeing.length} tours, ${nextCatalog.transfers.length} transfers, ${nextCatalog.hyperlocal.length} local rides)`,
+            actorEmail: req.adminUser.email,
+            entityId: 'catalog'
+        });
+        return res.json(nextCatalog);
+    } catch (err) {
+        return sendError(res, err, 'Failed to update routes catalog');
+    }
+});
+
+// Admin: Review driver verification documents
+app.get('/api/admin/drivers/:id/documents', requireSuperAdmin, async (req, res) => {
+    try {
+        const driverId = cleanStr(req.params.id, 128);
+        const snap = await adminDb.collection('driver_documents')
+            .where('driverId', '==', driverId)
+            .get();
+        const documents = snap.docs
+            .map(serializeDoc)
+            .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        return res.json({ documents });
+    } catch (err) {
+        return sendError(res, err, 'Failed to load driver documents');
+    }
+});
+
+app.patch('/api/admin/documents/:id', requireSuperAdmin, async (req, res) => {
+    try {
+        const docId = cleanStr(req.params.id, 128);
+        const status = cleanStr(req.body?.status, 20).toLowerCase();
+        const reviewNote = cleanStr(req.body?.reviewNote, 200);
+        if (!DOC_STATUSES.has(status)) {
+            return res.status(400).json({ error: 'Invalid document status. Use pending, approved, or rejected.' });
+        }
+        const ref = adminDb.collection('driver_documents').doc(docId);
+        const snap = await ref.get();
+        if (!snap.exists) return res.status(404).json({ error: 'Document not found.' });
+        const docData = snap.data();
+        await ref.update({
+            status,
+            reviewNote,
+            reviewedBy: req.adminUser.email,
+            updatedAt: FieldValue.serverTimestamp()
+        });
+        await logActivity({
+            type: 'driver',
+            action: `document_${status}`,
+            summary: `${status.toUpperCase()} ${String(docData.docType || '').toUpperCase()} document for ${docData.driverName || docData.driverId}${reviewNote ? ` (${reviewNote})` : ''}`,
+            actorEmail: req.adminUser.email,
+            entityId: docData.driverId
+        });
+        const updated = await ref.get();
+        return res.json({ document: serializeDoc(updated) });
+    } catch (err) {
+        return sendError(res, err, 'Failed to update document status');
+    }
+});
+
+// Admin: Operational Reports & Database Backup Export (CSV / JSON)
+app.get('/api/admin/reports/export', requireSuperAdmin, async (req, res) => {
+    try {
+        const entity = cleanStr(req.query?.entity || 'bookings', 20).toLowerCase();
+        const format = cleanStr(req.query?.format || 'csv', 10).toLowerCase();
+        const stamp = new Date().toISOString().split('T')[0];
+
+        if (entity === 'all' || format === 'json') {
+            const [driversSnap, tripsSnap, bookingsSnap, reviewsSnap, activitiesSnap, settings, pricing, catalog] = await Promise.all([
+                adminDb.collection('drivers').get(),
+                adminDb.collection('trips').get(),
+                adminDb.collection('bookings').get(),
+                adminDb.collection('reviews').get(),
+                adminDb.collection('activities').orderBy('createdAt', 'desc').limit(500).get(),
+                getDispatchSettings(),
+                getPricingSettings(),
+                getCatalogSettings()
+            ]);
+            const snapshot = {
+                exportedAt: new Date().toISOString(),
+                exportedBy: req.adminUser.email,
+                settings,
+                pricing,
+                catalog,
+                drivers: driversSnap.docs.map(serializeDoc),
+                trips: tripsSnap.docs.map(serializeDoc),
+                bookings: bookingsSnap.docs.map(serializeDoc),
+                reviews: reviewsSnap.docs.map(serializeDoc),
+                activities: activitiesSnap.docs.map(serializeDoc)
+            };
+            const payload = entity === 'all' ? snapshot : { exportedAt: snapshot.exportedAt, [entity]: snapshot[entity] || [] };
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="darjeeling-taxi-${entity}-${stamp}.json"`);
+            return res.send(JSON.stringify(payload, null, 2));
+        }
+
+        let headers = [];
+        let rows = [];
+        if (entity === 'bookings') {
+            const snap = await adminDb.collection('bookings').get();
+            headers = ['bookingRef', 'status', 'customerName', 'customerPhone', 'category', 'vehicleType', 'passengers', 'luggage', 'pickup', 'drop', 'rideDate', 'rideTime', 'estimatedFare', 'assignedDriverName', 'cancellationReason', 'createdAt'];
+            rows = snap.docs.map(serializeDoc);
+        } else if (entity === 'trips') {
+            const snap = await adminDb.collection('trips').get();
+            headers = ['id', 'status', 'customerName', 'customerPhone', 'pickup', 'drop', 'tripDate', 'tripTime', 'vehicleType', 'fare', 'assignedDriverName', 'assignedDriverPlate', 'cancellationReason', 'createdAt'];
+            rows = snap.docs.map(serializeDoc);
+        } else if (entity === 'drivers') {
+            const snap = await adminDb.collection('drivers').get();
+            headers = ['id', 'name', 'username', 'email', 'phone', 'verificationStatus', 'availability', 'vehicleType', 'plate', 'model', 'base', 'exp', 'license', 'rcExpiry', 'insuranceExpiry', 'permitExpiry'];
+            rows = snap.docs.map(serializeDoc);
+        } else if (entity === 'earnings') {
+            const snap = await adminDb.collection('trips').where('status', '==', 'completed').get();
+            const map = new Map();
+            snap.docs.map(serializeDoc).forEach((t) => {
+                const key = t.assignedDriverId || 'unassigned';
+                const row = map.get(key) || { driverId: key, driverName: t.assignedDriverName || 'Unassigned', plate: t.assignedDriverPlate || '', completedTrips: 0, totalEarnings: 0 };
+                row.completedTrips += 1;
+                row.totalEarnings += Number(t.fare) || 0;
+                map.set(key, row);
+            });
+            headers = ['driverId', 'driverName', 'plate', 'completedTrips', 'totalEarnings'];
+            rows = Array.from(map.values());
+        } else if (entity === 'reviews') {
+            const snap = await adminDb.collection('reviews').get();
+            headers = ['id', 'driverId', 'reviewerName', 'rating', 'tripType', 'comment', 'createdAt'];
+            rows = snap.docs.map(serializeDoc);
+        } else {
+            return res.status(400).json({ error: 'Unknown export entity.' });
+        }
+
+        const csv = toCsv(headers, rows);
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="darjeeling-taxi-${entity}-${stamp}.csv"`);
+        return res.send(csv);
+    } catch (err) {
+        return sendError(res, err, 'Failed to export report');
     }
 });
 
@@ -1302,12 +2284,27 @@ app.patch('/api/admin/trips/:id', requireSuperAdmin, async (req, res) => {
             }
         }
         if (req.body.status !== undefined) {
-            const status = cleanStr(req.body.status, 20);
+            const status = cleanStr(req.body.status, 30);
             if (!TRIP_STATUSES.has(status)) return res.status(400).json({ error: 'Invalid trip status' });
             updates.status = status;
+            if (status === 'cancelled') {
+                updates.cancellationReason = cleanStr(req.body?.cancellationReason, 200) || 'Cancelled by admin';
+                updates.cancelledBy = 'admin';
+                updates.cancelledAt = FieldValue.serverTimestamp();
+            }
+            if (status === 'completed') {
+                updates.completedAt = FieldValue.serverTimestamp();
+            }
         }
 
         await ref.update(updates);
+        if (updates.status || assignmentChanged) {
+            await syncLinkedBookingStatus(tripId, updates.status || current.status, {
+                cancellationReason: updates.cancellationReason || '',
+                cancelledBy: 'admin',
+                assignedDriverName: updates.assignedDriverName !== undefined ? updates.assignedDriverName : current.assignedDriverName
+            });
+        }
 
         const nextPickup = updates.pickup || current.pickup;
         const nextDrop = updates.drop || current.drop;
@@ -1351,7 +2348,7 @@ app.delete('/api/admin/trips/:id', requireSuperAdmin, async (req, res) => {
     }
 });
 
-// Bookings: accept, edit, reject, convert to trip, delete
+// Bookings: confirm, accept, edit, cancel, reject, convert to trip, delete
 app.patch('/api/admin/bookings/:id', requireSuperAdmin, async (req, res) => {
     try {
         const bookingId = cleanStr(req.params.id, 128);
@@ -1386,9 +2383,14 @@ app.patch('/api/admin/bookings/:id', requireSuperAdmin, async (req, res) => {
         if (req.body.rideTime !== undefined) updates.rideTime = cleanStr(req.body.rideTime, 20);
         if (req.body.notes !== undefined) updates.notes = cleanStr(req.body.notes, 300);
         if (req.body.status !== undefined) {
-            const status = cleanStr(req.body.status, 20);
+            const status = cleanStr(req.body.status, 30);
             if (!BOOKING_STATUSES.has(status)) return res.status(400).json({ error: 'Invalid booking status' });
             updates.status = status;
+            if (status === 'cancelled' || status === 'rejected') {
+                updates.cancellationReason = cleanStr(req.body?.cancellationReason, 200) || `Marked ${status} by admin`;
+                updates.cancelledBy = 'admin';
+                updates.cancelledAt = FieldValue.serverTimestamp();
+            }
         }
 
         await ref.update(updates);
@@ -1396,7 +2398,7 @@ app.patch('/api/admin/bookings/:id', requireSuperAdmin, async (req, res) => {
         await logActivity({
             type: 'booking',
             action: updates.status || 'edited',
-            summary: `Booking ${updates.customerName || current.customerName}: ${updates.pickup || current.pickup} → ${updates.drop || current.drop} marked ${(updates.status || current.status).toUpperCase()}`,
+            summary: `Booking ${current.bookingRef || ''} ${updates.customerName || current.customerName}: ${updates.pickup || current.pickup} → ${updates.drop || current.drop} marked ${(updates.status || current.status).toUpperCase()}`,
             actorEmail: req.adminUser.email,
             entityId: bookingId
         });
@@ -1423,13 +2425,19 @@ app.post('/api/admin/bookings/:id/convert', requireSuperAdmin, async (req, res) 
         const tripTime = /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(b.rideTime || '')
             ? b.rideTime
             : '09:00';
-        const fare = Number(req.body?.fare || 0);
-        const vehicleType = cleanStr(req.body?.vehicleType || 'Any Cab', 60);
+        const rawFare = req.body?.fare;
+        const fare = rawFare !== undefined && rawFare !== '' ? Number(rawFare) : (Number(b.estimatedFare) || 0);
+        const vehicleType = cleanStr(req.body?.vehicleType || b.vehicleType || 'Any Cab', 60);
         const assignment = await resolveDriverSnapshot(cleanStr(req.body?.assignedDriverId, 128));
 
         if (!Number.isFinite(fare) || fare < 0 || fare > 500000) {
             return res.status(400).json({ error: 'Invalid fare amount' });
         }
+
+        const nextStatus = assignment.assignedDriverId ? 'assigned' : 'open';
+        const refLine = b.bookingRef ? `Ref: ${b.bookingRef}` : '';
+        const metaLine = `${b.passengers ? `${b.passengers} pax` : ''}${b.luggage !== undefined ? `, ${b.luggage} bags` : ''}`;
+        const combinedNotes = cleanStr([refLine, metaLine, b.notes || ''].filter(Boolean).join(' | '), 400);
 
         const tripRef = await adminDb.collection('trips').add({
             customerName: cleanStr(b.customerName, 80),
@@ -1440,8 +2448,10 @@ app.post('/api/admin/bookings/:id/convert', requireSuperAdmin, async (req, res) 
             tripTime,
             vehicleType,
             fare,
-            notes: cleanStr(b.notes, 400),
-            status: assignment.assignedDriverId ? 'assigned' : 'open',
+            bookingRef: b.bookingRef || '',
+            category: b.category || 'point_to_point',
+            notes: combinedNotes,
+            status: nextStatus,
             ...assignment,
             createdBy: req.adminUser.uid,
             createdAt: FieldValue.serverTimestamp(),
@@ -1449,7 +2459,8 @@ app.post('/api/admin/bookings/:id/convert', requireSuperAdmin, async (req, res) 
         });
 
         await ref.update({
-            status: 'converted',
+            status: assignment.assignedDriverId ? 'assigned' : 'confirmed',
+            assignedDriverName: assignment.assignedDriverName || '',
             tripId: tripRef.id,
             updatedAt: FieldValue.serverTimestamp()
         });
@@ -1457,7 +2468,7 @@ app.post('/api/admin/bookings/:id/convert', requireSuperAdmin, async (req, res) 
         await logActivity({
             type: 'booking',
             action: 'converted',
-            summary: `Converted booking from ${b.customerName} (${b.pickup} → ${b.drop}) into Trip`,
+            summary: `Converted booking ${b.bookingRef || ''} from ${b.customerName} (${b.pickup} → ${b.drop}) into Trip${assignment.assignedDriverName ? ` → ${assignment.assignedDriverName}` : ''}`,
             actorEmail: req.adminUser.email,
             entityId: tripRef.id
         });

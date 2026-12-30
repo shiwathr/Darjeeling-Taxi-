@@ -392,14 +392,25 @@
             <!-- Booking Section -->
             <section id="booking-section" class="mt-10">
                 <div class="bg-white rounded-[3rem] p-8 card-shadow border border-gray-100 text-left">
-                    <h3 class="font-bold text-xl text-slate-900 tracking-tight mb-8">Ride Details</h3>
-                    <div class="space-y-5 text-left">
-                        <div class="relative group"><i data-lucide="user" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 text-left"></i><input type="text" id="cust-name" maxlength="80" placeholder="Full Name" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
-                        <div class="relative group"><i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i><input type="tel" id="cust-phone" maxlength="15" placeholder="Phone Number (Optional)" class="form-input w-full pl-14 pr-6 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                    <div class="flex items-center justify-between gap-2 mb-5">
+                        <h3 class="font-bold text-xl text-slate-900 tracking-tight">Ride Details</h3>
+                        <span class="px-2.5 py-1 rounded-full bg-yellow-brand/20 text-yellow-800 text-[9px] font-black uppercase tracking-wider">Instant Ref</span>
+                    </div>
+
+                    <!-- Trip Category Tabs -->
+                    <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl mb-5">
+                        <button type="button" data-bkg-cat="local" onclick="setBookingCategory('local')" class="bkg-cat-btn py-2.5 px-1 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-tight whitespace-nowrap text-slate-600 transition">Local</button>
+                        <button type="button" data-bkg-cat="point_to_point" onclick="setBookingCategory('point_to_point')" class="bkg-cat-btn py-2.5 px-1 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-tight whitespace-nowrap bg-slate-900 text-yellow-brand shadow-sm transition">Transfer</button>
+                        <button type="button" data-bkg-cat="sightseeing" onclick="setBookingCategory('sightseeing')" class="bkg-cat-btn py-2.5 px-1 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-tight whitespace-nowrap text-slate-600 transition">Sightseeing</button>
+                    </div>
+
+                    <div class="space-y-4 text-left">
+                        <div class="relative group"><i data-lucide="user" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600 text-left"></i><input type="text" id="cust-name" maxlength="80" placeholder="Full Name *" class="form-input w-full pl-14 pr-6 py-4 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
+                        <div class="relative group"><i data-lucide="phone" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-yellow-600"></i><input type="tel" id="cust-phone" maxlength="15" placeholder="Phone Number (for tracking)" class="form-input w-full pl-14 pr-6 py-4 rounded-[1.5rem] outline-none font-semibold text-sm text-left"></div>
                         <div class="relative">
                             <div class="relative group text-left">
                                 <i data-lucide="map-pin" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-green-500 pointer-events-none"></i>
-                                <input type="text" id="pickup-loc" maxlength="120" autocomplete="off" placeholder="Pickup Location" class="form-input w-full pl-14 pr-14 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left">
+                                <input type="text" id="pickup-loc" maxlength="120" autocomplete="off" placeholder="Pickup Location *" class="form-input w-full pl-14 pr-14 py-4 rounded-[1.5rem] outline-none font-semibold text-sm text-left">
                                 <button type="button" onclick="useCurrentLocationForPickup()" title="Use GPS location" aria-label="Use GPS location" class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-green-50 hover:bg-green-100 text-green-700 flex items-center justify-center tap-scale">
                                     <i data-lucide="locate-fixed" class="w-4 h-4"></i>
                                 </button>
@@ -409,7 +420,7 @@
                         <div class="relative">
                             <div class="relative group text-left">
                                 <i data-lucide="navigation" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-red-500 pointer-events-none"></i>
-                                <input type="text" id="drop-loc" maxlength="120" autocomplete="off" placeholder="Drop Location" class="form-input w-full pl-14 pr-14 py-5 rounded-[1.5rem] outline-none font-semibold text-sm text-left">
+                                <input type="text" id="drop-loc" maxlength="120" autocomplete="off" placeholder="Drop Location *" oninput="if(window.refreshLiveFareEstimate) window.refreshLiveFareEstimate()" class="form-input w-full pl-14 pr-14 py-4 rounded-[1.5rem] outline-none font-semibold text-sm text-left">
                                 <button type="button" onclick="swapBookingPoints()" title="Swap pickup & drop" aria-label="Swap pickup and drop" class="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center tap-scale">
                                     <i data-lucide="arrow-up-down" class="w-4 h-4"></i>
                                 </button>
@@ -417,7 +428,7 @@
                             <div id="drop-ac" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl border border-slate-200 shadow-xl z-30 overflow-hidden max-h-56 overflow-y-auto"></div>
                         </div>
 
-                        <!-- Interactive Mapbox Pin-Picker & Live Route -->
+                        <!-- Interactive Map Pin-Picker & Live Route -->
                         <div id="booking-map-wrap" class="hidden space-y-2.5 pt-1">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div class="flex items-center gap-1.5">
@@ -440,12 +451,46 @@
                         </div>
                         <div id="booking-map-pending" class="hidden bg-slate-50 border border-dashed border-slate-200 rounded-2xl px-4 py-3 text-[11px] font-semibold text-slate-500 flex items-center gap-2">
                             <i data-lucide="map" class="w-4 h-4 text-slate-400 shrink-0"></i>
-                            <span>Interactive route map activates once your Mapbox token is connected.</span>
+                            <span>Interactive route map is loading…</span>
                         </div>
-                        <div class="grid grid-cols-2 gap-4">
-                            <input type="date" id="ride-date" class="form-input w-full px-5 py-5 rounded-[1.5rem] outline-none text-xs font-bold text-left">
-                            <input type="time" id="ride-time" class="form-input w-full px-5 py-5 rounded-[1.5rem] outline-none text-xs font-bold text-left">
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <input type="date" id="ride-date" class="form-input w-full px-4 py-4 rounded-[1.5rem] outline-none text-xs font-bold text-left">
+                            <input type="time" id="ride-time" onchange="if(window.refreshLiveFareEstimate) window.refreshLiveFareEstimate()" class="form-input w-full px-4 py-4 rounded-[1.5rem] outline-none text-xs font-bold text-left">
                         </div>
+
+                        <!-- Vehicle, Passengers & Luggage -->
+                        <div class="relative group">
+                            <i data-lucide="car-front" class="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none"></i>
+                            <select id="cust-vehicle" onchange="if(window.refreshLiveFareEstimate) window.refreshLiveFareEstimate()" class="form-input w-full pl-14 pr-5 py-4 rounded-[1.5rem] outline-none font-semibold text-xs text-slate-800 bg-white appearance-none">
+                                <option value="Hatchback (WagonR / Alto / Celerio)">Hatchback (WagonR / Alto / Celerio)</option>
+                                <option value="Sedan (Dzire / Etios / Amaze)">Sedan (Dzire / Etios / Amaze)</option>
+                                <option value="SUV (Innova / Xylo / Bolero)" selected>SUV (Innova / Xylo / Bolero)</option>
+                                <option value="Luxury SUV (Innova Crysta / Hycross)">Luxury SUV (Innova Crysta / Hycross)</option>
+                                <option value="Sumo / Bolero Gold (Hill Special)">Sumo / Bolero Gold (Hill Special)</option>
+                                <option value="Bike / Scooter">Bike / Scooter</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="bg-slate-50 border border-slate-200/70 rounded-[1.5rem] px-4 py-3 flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Guests</span>
+                                <input type="number" id="cust-passengers" min="1" max="12" value="2" class="w-12 text-right font-black text-sm text-slate-900 bg-transparent outline-none">
+                            </div>
+                            <div class="bg-slate-50 border border-slate-200/70 rounded-[1.5rem] px-4 py-3 flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Bags</span>
+                                <input type="number" id="cust-luggage" min="0" max="10" value="1" class="w-12 text-right font-black text-sm text-slate-900 bg-transparent outline-none">
+                            </div>
+                        </div>
+
+                        <!-- Live Fare Estimate Card -->
+                        <div id="booking-fare-preview" class="bg-slate-950 text-white rounded-2xl p-4 flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="text-[9px] font-black uppercase tracking-wider text-yellow-brand">Estimated Fare</p>
+                                <p id="booking-fare-breakdown" class="text-[10px] text-slate-400 truncate mt-0.5">Select route or package for live estimate</p>
+                            </div>
+                            <p id="booking-fare-amount" class="text-xl font-black text-white shrink-0">—</p>
+                        </div>
+
                         <div id="cust-driver-wrap" class="hidden space-y-1.5">
                             <label for="cust-driver" class="block text-[10px] font-black uppercase tracking-wider text-slate-400 px-2">Preferred Driver (Optional • Direct WhatsApp)</label>
                             <div class="relative group">
@@ -455,10 +500,93 @@
                                 </select>
                             </div>
                         </div>
-                        <button onclick="submitToWhatsApp()" class="group w-full bg-yellow-brand text-black py-5 rounded-[2rem] font-black text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl mt-4 text-center">
-                            <i data-lucide="message-circle" class="w-6 h-6 fill-green-500 text-green-500 text-left text-left"></i>
-                            <span id="home-book-btn-label">Book via WhatsApp</span>
+                        <button id="home-book-submit-btn" onclick="submitToWhatsApp()" class="group w-full bg-yellow-brand text-black py-5 rounded-[2rem] font-black text-sm uppercase tracking-widest flex items-center justify-center gap-3 shadow-2xl mt-2 text-center tap-scale">
+                            <i data-lucide="navigation" class="w-5 h-5"></i>
+                            <span id="home-book-btn-label">Confirm Fare &amp; Request Ride</span>
                         </button>
+                        <p class="text-[10px] text-center text-slate-400 font-semibold leading-snug">Broadcasts instantly to nearby verified drivers on Open Bhara. Company WhatsApp fallback is available anytime.</p>
+                    </div>
+
+                    <!-- Live Ride Tracking & Broadcast Card (NO auto WhatsApp!) -->
+                    <div id="booking-confirm-card" class="hidden mt-5 bg-slate-950 text-white rounded-[2rem] p-5 space-y-4 shadow-2xl">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <span id="confirm-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-yellow-brand/20 text-yellow-brand text-[9px] font-black uppercase tracking-wider">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-yellow-brand animate-pulse"></span> Finding Nearby Driver
+                                </span>
+                                <p class="text-lg font-black text-white mt-2">Ref: <span id="confirm-booking-ref">DT-XXXXXX</span></p>
+                            </div>
+                            <button type="button" onclick="copyBookingRef()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-white tap-scale shrink-0">Copy</button>
+                        </div>
+                        <p id="confirm-booking-meta" class="text-xs text-slate-300 font-semibold"></p>
+
+                        <!-- Live Driver Assigned Info -->
+                        <div id="confirm-driver-card" class="hidden bg-white/10 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div id="confirm-driver-avatar" class="w-11 h-11 rounded-2xl bg-yellow-brand text-black font-black text-sm flex items-center justify-center shrink-0 overflow-hidden">DT</div>
+                                <div class="min-w-0">
+                                    <p id="confirm-driver-name" class="text-sm font-black text-white truncate">Driver</p>
+                                    <p id="confirm-driver-vehicle" class="text-[11px] text-slate-300 truncate"></p>
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <p id="confirm-driver-distance" class="text-xs font-black text-yellow-brand">Live</p>
+                                <p class="text-[9px] font-bold uppercase text-slate-400">Away</p>
+                            </div>
+                        </div>
+
+                        <!-- Live Navigation Map -->
+                        <div id="tracking-map-wrap" class="hidden space-y-1.5">
+                            <div class="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                <span>Live Driver Navigation</span>
+                                <span id="tracking-live-label" class="text-green-400">● Live</span>
+                            </div>
+                            <div id="tracking-map" class="w-full h-56 rounded-2xl overflow-hidden border border-white/15 bg-slate-800"></div>
+                        </div>
+
+                        <!-- Status Timeline -->
+                        <div id="confirm-timeline" class="grid grid-cols-5 gap-1 text-center pt-1">
+                            <div data-step="open_bhara" class="trk-step text-[8px] font-black uppercase text-yellow-brand">Open<br/>Bhara</div>
+                            <div data-step="accepted" class="trk-step text-[8px] font-black uppercase text-slate-500">Driver<br/>Accepted</div>
+                            <div data-step="driver_arriving" class="trk-step text-[8px] font-black uppercase text-slate-500">Arriving</div>
+                            <div data-step="in_progress" class="trk-step text-[8px] font-black uppercase text-slate-500">On<br/>Trip</div>
+                            <div data-step="completed" class="trk-step text-[8px] font-black uppercase text-slate-500">Done</div>
+                        </div>
+
+                        <!-- Fallback to Company WhatsApp (NOT auto-triggered) -->
+                        <div class="flex flex-col gap-2 pt-1">
+                            <a id="confirm-whatsapp-link" href="https://wa.me/918918843345" target="_blank" rel="noopener noreferrer" class="w-full py-3 rounded-xl bg-white/10 hover:bg-green-600 text-white border border-white/15 text-[10px] font-black uppercase tracking-wider text-center transition flex items-center justify-center gap-2 tap-scale">
+                                <i data-lucide="message-circle" class="w-4 h-4 text-green-400"></i>
+                                <span id="confirm-fallback-label">Fallback: Message Company WhatsApp</span>
+                            </a>
+                            <div class="flex gap-2">
+                                <button type="button" onclick="trackBookingByRef(document.getElementById('confirm-booking-ref').textContent)" class="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 text-[10px] font-black uppercase tracking-wider tap-scale">Refresh Live</button>
+                                <button type="button" onclick="cancelCustomerBooking(document.getElementById('confirm-booking-ref').textContent)" class="px-4 py-2.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 text-[10px] font-black uppercase tracking-wider tap-scale">Cancel</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Track / Manage Booking & History -->
+                <div id="customer-lookup-section" class="mt-6 bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 text-left space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="font-black text-base text-slate-900">Track or Cancel Booking</h3>
+                            <p class="text-[10px] font-semibold text-slate-400">Enter your booking reference (e.g. DT-AB12CD)</p>
+                        </div>
+                        <i data-lucide="search" class="w-5 h-5 text-slate-400"></i>
+                    </div>
+                    <form onsubmit="lookupCustomerBooking(event)" class="space-y-2.5">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <input type="text" id="lookup-ref" maxlength="12" placeholder="DT-XXXXXX" oninput="this.value = this.value.toUpperCase()" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-black uppercase outline-none">
+                            <input type="tel" id="lookup-phone" maxlength="15" placeholder="Phone / Last 4 digits" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none">
+                        </div>
+                        <button type="submit" class="w-full py-3 rounded-2xl bg-slate-900 text-yellow-brand text-xs font-black uppercase tracking-wider tap-scale">Check Booking Status</button>
+                    </form>
+                    <div id="lookup-result" class="hidden"></div>
+                    <div id="my-bookings-history" class="hidden space-y-2 pt-2 border-t border-slate-100">
+                        <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Recent Bookings on This Device</p>
+                        <div id="my-bookings-list" class="space-y-2"></div>
                     </div>
                 </div>
             </section>
@@ -1058,6 +1186,20 @@
                         <p class="text-[8px] font-black uppercase tracking-wider text-slate-300">Trips</p>
                     </div>
                 </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="bg-emerald-50 rounded-2xl p-2.5 border border-emerald-100 text-center">
+                        <p id="stat-total-revenue" class="text-sm font-black text-emerald-700">₹0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-emerald-700/70">Revenue</p>
+                    </div>
+                    <div class="bg-teal-50 rounded-2xl p-2.5 border border-teal-100 text-center">
+                        <p id="stat-available-drivers" class="text-sm font-black text-teal-700">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-teal-700/70">Online</p>
+                    </div>
+                    <div class="bg-violet-50 rounded-2xl p-2.5 border border-violet-100 text-center">
+                        <p id="stat-pending-docs" class="text-sm font-black text-violet-700">0</p>
+                        <p class="text-[8px] font-black uppercase tracking-wider text-violet-700/70">Docs Due</p>
+                    </div>
+                </div>
 
                 <!-- Booking WhatsApp Routing Toggle -->
                 <div class="bg-white rounded-[2rem] p-4 card-shadow border border-gray-100 space-y-3">
@@ -1127,13 +1269,15 @@
                     </div>
                 </div>
 
-                <!-- 5 Switcher Tabs -->
+                <!-- 7 Switcher Tabs -->
                 <div class="bg-white p-1.5 rounded-3xl card-shadow border border-gray-100 flex gap-1 overflow-x-auto no-scrollbar">
-                    <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="flex-1 min-w-[70px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
-                    <button type="button" id="admin-tab-drivers" onclick="switchAdminTab('drivers')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Drivers</button>
-                    <button type="button" id="admin-tab-trips" onclick="switchAdminTab('trips')" class="flex-1 min-w-[58px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Trips</button>
-                    <button type="button" id="admin-tab-reviews" onclick="switchAdminTab('reviews')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Reviews</button>
-                    <button type="button" id="admin-tab-activity" onclick="switchAdminTab('activity')" class="flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Activity</button>
+                    <button type="button" id="admin-tab-bookings" onclick="switchAdminTab('bookings')" class="flex-1 min-w-[68px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap bg-slate-900 text-yellow-brand shadow-md">Bookings</button>
+                    <button type="button" id="admin-tab-drivers" onclick="switchAdminTab('drivers')" class="flex-1 min-w-[60px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Drivers</button>
+                    <button type="button" id="admin-tab-trips" onclick="switchAdminTab('trips')" class="flex-1 min-w-[54px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Trips</button>
+                    <button type="button" id="admin-tab-pricing" onclick="switchAdminTab('pricing')" class="flex-1 min-w-[60px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Pricing</button>
+                    <button type="button" id="admin-tab-reports" onclick="switchAdminTab('reports')" class="flex-1 min-w-[62px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Reports</button>
+                    <button type="button" id="admin-tab-reviews" onclick="switchAdminTab('reviews')" class="flex-1 min-w-[62px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Reviews</button>
+                    <button type="button" id="admin-tab-activity" onclick="switchAdminTab('activity')" class="flex-1 min-w-[62px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap text-slate-500">Activity</button>
                 </div>
 
                 <!-- Bookings Panel -->
@@ -1141,9 +1285,10 @@
                     <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                         <button type="button" data-filter="all" onclick="setBookingFilter('all')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-yellow-brand">All</button>
                         <button type="button" data-filter="pending" onclick="setBookingFilter('pending')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Pending</button>
-                        <button type="button" data-filter="accepted" onclick="setBookingFilter('accepted')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Accepted</button>
-                        <button type="button" data-filter="converted" onclick="setBookingFilter('converted')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Converted</button>
-                        <button type="button" data-filter="rejected" onclick="setBookingFilter('rejected')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Rejected</button>
+                        <button type="button" data-filter="confirmed" onclick="setBookingFilter('confirmed')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Confirmed</button>
+                        <button type="button" data-filter="assigned" onclick="setBookingFilter('assigned')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Assigned</button>
+                        <button type="button" data-filter="completed" onclick="setBookingFilter('completed')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Completed</button>
+                        <button type="button" data-filter="cancelled" onclick="setBookingFilter('cancelled')" class="admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600">Cancelled</button>
                     </div>
                     <div id="admin-bookings-list" class="space-y-4"></div>
                 </div>
@@ -1201,10 +1346,88 @@
                         <button type="button" data-filter="open" onclick="setTripFilter('open')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Open</button>
                         <button type="button" data-filter="assigned" onclick="setTripFilter('assigned')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Assigned</button>
                         <button type="button" data-filter="accepted" onclick="setTripFilter('accepted')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Accepted</button>
+                        <button type="button" data-filter="driver_arriving" onclick="setTripFilter('driver_arriving')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Arriving</button>
                         <button type="button" data-filter="in_progress" onclick="setTripFilter('in_progress')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">In Progress</button>
                         <button type="button" data-filter="completed" onclick="setTripFilter('completed')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Completed</button>
+                        <button type="button" data-filter="cancelled" onclick="setTripFilter('cancelled')" class="admin-trip-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap bg-slate-100 text-slate-600">Cancelled</button>
                     </div>
                     <div id="admin-trips-list" class="space-y-4"></div>
+                </div>
+
+                <!-- Pricing & Routes Catalog Panel -->
+                <div id="admin-panel-pricing" class="hidden space-y-5">
+                    <div class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 space-y-4">
+                        <div>
+                            <h3 class="text-lg font-black text-slate-900">Dynamic Fare Rules</h3>
+                            <p class="text-[11px] text-slate-500">Used for instant customer fare estimates &amp; server-side booking calculations.</p>
+                        </div>
+                        <form id="admin-pricing-form" onsubmit="saveAdminPricing(event)" class="space-y-3">
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label for="prc-base" class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1">Base Fare (₹)</label>
+                                    <input type="number" id="prc-base" min="0" max="50000" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none">
+                                </div>
+                                <div>
+                                    <label for="prc-perkm" class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1">Per KM Rate (₹)</label>
+                                    <input type="number" id="prc-perkm" min="0" max="500" step="0.5" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-bold outline-none">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>
+                                    <label for="prc-min" class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1">Min Fare (₹)</label>
+                                    <input type="number" id="prc-min" min="0" max="50000" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none">
+                                </div>
+                                <div>
+                                    <label for="prc-hill" class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1">Hill +%</label>
+                                    <input type="number" id="prc-hill" min="0" max="100" step="0.5" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none">
+                                </div>
+                                <div>
+                                    <label for="prc-night" class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1">Night +%</label>
+                                    <input type="number" id="prc-night" min="0" max="100" step="0.5" class="form-input w-full px-3 py-3 rounded-2xl text-xs font-bold outline-none">
+                                </div>
+                            </div>
+                            <div id="prc-multipliers-grid" class="grid grid-cols-2 gap-2.5 pt-1"></div>
+                            <button type="submit" class="w-full py-3.5 rounded-2xl bg-slate-900 text-yellow-brand text-xs font-black uppercase tracking-wider tap-scale shadow-md">Save Pricing Rules</button>
+                        </form>
+                    </div>
+
+                    <div class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h3 class="text-base font-black text-slate-900">Sightseeing &amp; Route Rates</h3>
+                                <p class="text-[11px] text-slate-500">Edit package names &amp; base prices shown to customers.</p>
+                            </div>
+                            <button type="button" onclick="saveAdminCatalogPrices()" class="px-3.5 py-2 rounded-xl bg-yellow-brand text-black text-[10px] font-black uppercase tracking-wider tap-scale">Save</button>
+                        </div>
+                        <div id="admin-catalog-editor" class="space-y-4"></div>
+                    </div>
+                </div>
+
+                <!-- Reports & Backups Panel -->
+                <div id="admin-panel-reports" class="hidden space-y-4">
+                    <div class="bg-white rounded-[2.5rem] p-6 card-shadow border border-gray-100 space-y-4">
+                        <div>
+                            <h3 class="text-lg font-black text-slate-900">Operational Reports (CSV)</h3>
+                            <p class="text-[11px] text-slate-500">Download spreadsheets for accounting, payouts, and fleet tracking.</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="downloadAdminReport('bookings', 'csv')" class="py-3.5 px-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-black text-slate-800 flex items-center justify-center gap-1.5 tap-scale"><i data-lucide="download" class="w-3.5 h-3.5"></i> Bookings CSV</button>
+                            <button type="button" onclick="downloadAdminReport('trips', 'csv')" class="py-3.5 px-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-black text-slate-800 flex items-center justify-center gap-1.5 tap-scale"><i data-lucide="download" class="w-3.5 h-3.5"></i> Trips CSV</button>
+                            <button type="button" onclick="downloadAdminReport('drivers', 'csv')" class="py-3.5 px-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-black text-slate-800 flex items-center justify-center gap-1.5 tap-scale"><i data-lucide="download" class="w-3.5 h-3.5"></i> Drivers CSV</button>
+                            <button type="button" onclick="downloadAdminReport('earnings', 'csv')" class="py-3.5 px-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-black text-slate-800 flex items-center justify-center gap-1.5 tap-scale"><i data-lucide="download" class="w-3.5 h-3.5"></i> Payouts CSV</button>
+                            <button type="button" onclick="downloadAdminReport('reviews', 'csv')" class="py-3.5 px-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-black text-slate-800 flex items-center justify-center gap-1.5 tap-scale col-span-2"><i data-lucide="download" class="w-3.5 h-3.5"></i> Reviews CSV</button>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900 text-white rounded-[2.5rem] p-6 card-shadow space-y-3">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-10 h-10 rounded-2xl bg-yellow-brand text-black flex items-center justify-center shrink-0"><i data-lucide="database-backup" class="w-5 h-5"></i></div>
+                            <div>
+                                <h3 class="text-base font-black">Full JSON Backup</h3>
+                                <p class="text-[11px] text-slate-400">Export all bookings, trips, drivers, pricing, routes, and recent audit logs.</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="downloadAdminReport('all', 'json')" class="w-full py-3.5 rounded-2xl bg-yellow-brand text-black text-xs font-black uppercase tracking-wider tap-scale">Download Full Backup (.json)</button>
+                    </div>
                 </div>
 
                 <!-- Reviews Moderation Panel -->
@@ -1310,13 +1533,29 @@
                             <option value="open">Open</option>
                             <option value="assigned">Assigned</option>
                             <option value="accepted">Accepted</option>
+                            <option value="driver_arriving">Driver Arriving</option>
                             <option value="in_progress">In Progress</option>
                             <option value="completed">Completed</option>
                             <option value="cancelled">Cancelled</option>
                         </select>
+                        <input type="text" id="edit-trip-cancel-reason" maxlength="200" placeholder="Cancellation reason (if cancelling)" class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none">
                         <textarea id="edit-trip-notes" rows="2" maxlength="400" placeholder="Notes..." class="form-input w-full px-4 py-3 rounded-2xl text-xs font-semibold outline-none resize-none"></textarea>
                         <button type="submit" class="w-full bg-yellow-brand text-black py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg tap-scale">Save Trip</button>
                     </form>
+                </div>
+            </div>
+
+            <!-- Modal: Review Driver Verification Documents -->
+            <div id="admin-docs-modal" onclick="closeAdminModal('admin-docs-modal')" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[115] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                <div onclick="event.stopPropagation()" class="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 safe-bottom shadow-2xl space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-lg font-black text-slate-900">Driver Documents</h3>
+                            <p id="admin-docs-driver-name" class="text-[11px] font-semibold text-slate-500"></p>
+                        </div>
+                        <button type="button" onclick="closeAdminModal('admin-docs-modal')" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <div id="admin-docs-list" class="space-y-3"></div>
                 </div>
             </div>
 
@@ -1577,13 +1816,28 @@
             }, 500);
         }
 
-        function submitToWhatsApp() {
+        let activeBookingCategory = 'point_to_point';
+        function setBookingCategory(cat) {
+            activeBookingCategory = ['local', 'point_to_point', 'sightseeing'].includes(cat) ? cat : 'point_to_point';
+            document.querySelectorAll('.bkg-cat-btn').forEach((btn) => {
+                const active = btn.dataset.bkgCat === activeBookingCategory;
+                btn.className = `bkg-cat-btn py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition ${active ? 'bg-slate-900 text-yellow-brand shadow-sm' : 'text-slate-600'}`;
+            });
+            if (typeof window.refreshLiveFareEstimate === 'function') window.refreshLiveFareEstimate();
+        }
+        window.getBookingCategory = () => activeBookingCategory;
+        window.setBookingCategory = setBookingCategory;
+
+        async function submitToWhatsApp() {
             const name = document.getElementById('cust-name').value.trim();
             const phone = document.getElementById('cust-phone').value.trim();
             const pickup = document.getElementById('pickup-loc').value.trim();
             const drop = document.getElementById('drop-loc').value.trim();
             const date = document.getElementById('ride-date').value || 'Not specified';
             const time = document.getElementById('ride-time').value || 'Not specified';
+            const vehicleType = document.getElementById('cust-vehicle')?.value || 'SUV (Innova / Xylo / Bolero)';
+            const passengers = Number(document.getElementById('cust-passengers')?.value || 2);
+            const luggage = Number(document.getElementById('cust-luggage')?.value || 1);
             const driverSelect = document.getElementById('cust-driver');
             const driverWrap = document.getElementById('cust-driver-wrap');
             const preferredDriverId = (driverSelect && driverWrap && !driverWrap.classList.contains('hidden')) ? driverSelect.value : '';
@@ -1599,54 +1853,114 @@
             }
 
             const routeInfo = typeof window.getBookingRouteSummary === 'function' ? window.getBookingRouteSummary() : null;
+            const coords = typeof window.getBookingCoords === 'function' ? window.getBookingCoords() : {};
             const routeText = routeInfo ? `${routeInfo.distanceKm.toFixed(1)} km (~${routeInfo.durationLabel} drive)` : '';
+            const btn = document.getElementById('home-book-submit-btn');
+            if (btn) btn.disabled = true;
 
-            // Save booking to backend dispatch panel (non-blocking so WhatsApp always opens cleanly)
-            fetch('./api/bookings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            let saved = null;
+            try {
+                const res = await fetch('./api/bookings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        customerName: name,
+                        customerPhone: phone,
+                        pickup,
+                        drop,
+                        pickupLat: coords.pickupLat,
+                        pickupLng: coords.pickupLng,
+                        dropLat: coords.dropLat,
+                        dropLng: coords.dropLng,
+                        rideDate: date,
+                        rideTime: time,
+                        category: activeBookingCategory,
+                        vehicleType,
+                        passengers,
+                        luggage,
+                        distanceKm: routeInfo ? routeInfo.distanceKm : null,
+                        preferredDriverId,
+                        notes: routeText ? `Est. Route: ${routeText}` : ''
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showToast(data.error || 'Could not broadcast ride request. Please try again.', 'error');
+                    if (btn) btn.disabled = false;
+                    return;
+                }
+                saved = data;
+                if (saved.preferredDriverName) selectedDriverName = saved.preferredDriverName;
+            } catch (err) {
+                console.warn('Booking save failed:', err);
+                const fallbackMsg = `*TAXI BOOKING (FALLBACK)*\n👤 Name: ${name}${phone ? `\n📞 Phone: ${phone}` : ''}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}\n📅 Date: ${date}\n🕒 Time: ${time}`;
+                showToast('Network issue — opening Company WhatsApp fallback.', 'error');
+                window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(fallbackMsg)}`, '_blank', 'noopener,noreferrer');
+                return;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+
+            // Fallback URL ALWAYS routes to Company WhatsApp (+91 89188 43345) — never auto-opened!
+            const refLine = saved?.bookingRef ? `\n🔖 Ref: ${saved.bookingRef}` : '';
+            const fareLine = saved?.estimatedFare ? `\n💰 Fare: ₹${Number(saved.estimatedFare).toLocaleString('en-IN')}` : '';
+            const routeLine = routeText ? `\n🛣️ Est. Distance: ${routeText}` : '';
+            const driverLine = selectedDriverName ? `\n🚗 Preferred Driver: ${selectedDriverName}` : '';
+            const catLabel = activeBookingCategory === 'sightseeing' ? 'Sightseeing' : (activeBookingCategory === 'local' ? 'Local' : 'Transfer');
+            const msg = `*TAXI BOOKING (FALLBACK)*${refLine}\n👤 Name: ${name}${phone ? `\n📞 Phone: ${phone}` : ''}\n🧭 Type: ${catLabel} • ${vehicleType}\n👥 Guests: ${passengers} • Bags: ${luggage}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}${routeLine}${fareLine}\n📅 Date: ${date}\n🕒 Time: ${time}${driverLine}\n--------------------------\nHello dispatch, please assign a cab to my Open Bhara request.`;
+            const fallbackWaUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+
+            if (saved?.bookingRef && typeof window.showBookingConfirmation === 'function') {
+                window.showBookingConfirmation({
+                    bookingRef: saved.bookingRef,
                     customerName: name,
                     customerPhone: phone,
                     pickup,
                     drop,
+                    pickupLat: saved.pickupLat,
+                    pickupLng: saved.pickupLng,
+                    dropLat: saved.dropLat,
+                    dropLng: saved.dropLng,
                     rideDate: date,
                     rideTime: time,
-                    preferredDriverId,
-                    notes: routeText ? `Est. Route: ${routeText}` : ''
-                })
-            }).catch((err) => console.warn('Booking log skipped:', err));
-
-            const routeLine = routeText ? `\n🛣️ Est. Distance: ${routeText}` : '';
-            const driverLine = selectedDriverName ? `\n🚗 Preferred Driver: ${selectedDriverName}` : '';
-            const msg = `*TAXI BOOKING*\n👤 Name: ${name}${phone ? `\n📞 Phone: ${phone}` : ''}\n📍 Pickup: ${pickup}\n🏁 Drop: ${drop}${routeLine}\n📅 Date: ${date}\n🕒 Time: ${time}${driverLine}\n--------------------------\nHello, I want to book a ride.`;
-            showToast(targetPhone !== WHATSAPP_NUMBER ? `Opening ${selectedDriverName}'s WhatsApp!` : "Booking sent to dispatch!");
-            window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+                    estimatedFare: saved.estimatedFare,
+                    fareBreakdown: saved.fareBreakdown,
+                    whatsappUrl: fallbackWaUrl
+                });
+            }
+            showToast(saved?.bookingRef ? `Bhara ${saved.bookingRef} sent to nearby drivers!` : 'Ride request broadcasted!');
         }
 
-        const renderLists = () => {
-            const sightseeing = [
-                { name: 'TigerMix Tour', sub: 'Tiger Hill + Mix Points', img: 'https://lh3.googleusercontent.com/d/1i05D7yI2IBvoYUOKreBipAEFMxjMyBPx' },
-                { name: 'Local 10 Point', sub: 'Full City Tour', img: 'https://lh3.googleusercontent.com/d/1uWpPlXlmsm8Kfu2oT2yQNn8XKOSsv7aT' },
-                { name: '7 Point Tour', sub: 'Popular Choice', img: 'https://lh3.googleusercontent.com/d/1P9aTAU0hOUa3ruKhRB2ml28MMct6qk1g' },
-                { name: '3 Point Tour', sub: 'Morning Ghoom', img: 'https://lh3.googleusercontent.com/d/17kazOKVHVy8iuglnrIpz3CgxN8gYNX84' },
-                { name: 'Lamahatta Route', sub: 'Pine Forest Path', img: 'https://lh3.googleusercontent.com/d/1h1dMtKedFua1uPCjyvYk7qTbVsLYpF0f' },
-                { name: 'Tukvar Route', sub: 'Tea Garden Valley', img: 'https://lh3.googleusercontent.com/d/1WmqBH3y77GGgmdrkrNrEyoQnYTYk2YJv' },
-                { name: 'Mungpoo Route', sub: 'Rabindra Bhavan', img: 'https://lh3.googleusercontent.com/d/1ygrTbXStNbKbIJEGsPQhKJ7Wx3M19Qnr' },
-                { name: 'Kurseong Route', sub: 'White Orchid Town', img: 'https://lh3.googleusercontent.com/d/1hu_TzrGhqm6JXgWxqdPHHzvkvgbaJZBM' },
-                { name: 'Kalimpong Tour', sub: 'Day Sightseeing', img: 'https://lh3.googleusercontent.com/d/1RlT7KYKiba5n78MhmycJNGQq4jRhZYKa' },
-                { name: 'Mirik Route', sub: 'Lake & Pashupati', img: 'https://lh3.googleusercontent.com/d/1n4weJlE0ti8JSnFl3dhHOrud-yrQZ5k6' }
-            ];
-            const transfers = [
-                { name: 'NJP', icon: 'train' }, { name: 'AIRPORT', icon: 'plane' }, { name: 'SILIGURI JN', icon: 'map-pin' },
-                { name: 'KALIMPONG', icon: 'mountain' }, { name: 'KURSEONG', icon: 'navigation-2' }, { name: 'MUNGPOO', icon: 'leaf' },
-                { name: 'GANGTOK', icon: 'cloud' }, { name: 'JORETHANG', icon: 'milestone' }, { name: 'SITTONG', icon: 'home' }, { name: 'MANEBHANJYANG', icon: 'truck' }
-            ];
-            document.getElementById('sightseeing-container').innerHTML = sightseeing.map(s => `<div onclick="bookService('${s.name}', 'Darjeeling Town')" class="relative h-48 rounded-[2.5rem] overflow-hidden card-shadow tap-scale cursor-pointer bg-slate-200"><img src="${s.img}" alt="${s.name}" class="w-full h-full object-cover"><div class="absolute inset-0 bg-gradient-to-t from-slate-900/90 to-transparent"></div><div class="absolute bottom-6 left-6 right-6 flex justify-between items-end"><div class="text-left"><span class="glass-pill px-3 py-1 rounded-full text-[9px] font-black uppercase text-yellow-700 mb-1 inline-block">${s.sub}</span><h3 class="text-white text-xl font-bold">${s.name}</h3></div><div class="w-10 h-10 bg-yellow-brand rounded-full flex items-center justify-center text-black shadow-lg"><i data-lucide="arrow-right" class="w-5 h-5"></i></div></div></div>`).join('');
-            document.getElementById('transfers-container').innerHTML = transfers.map(t => `<div onclick="bookService('${t.name}', 'Darjeeling Town')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex flex-col items-center text-center gap-3 tap-scale group transition-all cursor-pointer text-blue-600"><div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 group-hover:bg-blue-500 group-hover:text-white transition-colors"><i data-lucide="${t.icon}" class="w-8 h-8"></i></div><h3 class="font-bold text-sm text-slate-800 text-center">${t.name}</h3></div>`).join('');
+        const DEFAULT_SIGHTSEEING = [
+            { name: 'TigerMix Tour', sub: 'Tiger Hill + Mix Points', img: 'https://lh3.googleusercontent.com/d/1i05D7yI2IBvoYUOKreBipAEFMxjMyBPx', price: 2800 },
+            { name: 'Local 10 Point', sub: 'Full City Tour', img: 'https://lh3.googleusercontent.com/d/1uWpPlXlmsm8Kfu2oT2yQNn8XKOSsv7aT', price: 2600 },
+            { name: '7 Point Tour', sub: 'Popular Choice', img: 'https://lh3.googleusercontent.com/d/1P9aTAU0hOUa3ruKhRB2ml28MMct6qk1g', price: 2200 },
+            { name: '3 Point Tour', sub: 'Morning Ghoom', img: 'https://lh3.googleusercontent.com/d/17kazOKVHVy8iuglnrIpz3CgxN8gYNX84', price: 1500 },
+            { name: 'Lamahatta Route', sub: 'Pine Forest Path', img: 'https://lh3.googleusercontent.com/d/1h1dMtKedFua1uPCjyvYk7qTbVsLYpF0f', price: 2800 },
+            { name: 'Tukvar Route', sub: 'Tea Garden Valley', img: 'https://lh3.googleusercontent.com/d/1WmqBH3y77GGgmdrkrNrEyoQnYTYk2YJv', price: 1800 },
+            { name: 'Mungpoo Route', sub: 'Rabindra Bhavan', img: 'https://lh3.googleusercontent.com/d/1ygrTbXStNbKbIJEGsPQhKJ7Wx3M19Qnr', price: 3200 },
+            { name: 'Kurseong Route', sub: 'White Orchid Town', img: 'https://lh3.googleusercontent.com/d/1hu_TzrGhqm6JXgWxqdPHHzvkvgbaJZBM', price: 2800 },
+            { name: 'Kalimpong Tour', sub: 'Day Sightseeing', img: 'https://lh3.googleusercontent.com/d/1RlT7KYKiba5n78MhmycJNGQq4jRhZYKa', price: 3800 },
+            { name: 'Mirik Route', sub: 'Lake & Pashupati', img: 'https://lh3.googleusercontent.com/d/1n4weJlE0ti8JSnFl3dhHOrud-yrQZ5k6', price: 3200 }
+        ];
+        const DEFAULT_TRANSFERS = [
+            { name: 'NJP', icon: 'train', price: 3000 }, { name: 'AIRPORT', icon: 'plane', price: 3000 }, { name: 'SILIGURI JN', icon: 'map-pin', price: 2800 },
+            { name: 'KALIMPONG', icon: 'mountain', price: 3000 }, { name: 'KURSEONG', icon: 'navigation-2', price: 2000 }, { name: 'MUNGPOO', icon: 'leaf', price: 2800 },
+            { name: 'GANGTOK', icon: 'cloud', price: 4500 }, { name: 'JORETHANG', icon: 'milestone', price: 2200 }, { name: 'SITTONG', icon: 'home', price: 3000 }, { name: 'MANEBHANJYANG', icon: 'truck', price: 1800 }
+        ];
+
+        const renderLists = (catalogOverride) => {
+            const sightseeing = Array.isArray(catalogOverride?.sightseeing) && catalogOverride.sightseeing.length ? catalogOverride.sightseeing : DEFAULT_SIGHTSEEING;
+            const transfers = Array.isArray(catalogOverride?.transfers) && catalogOverride.transfers.length ? catalogOverride.transfers : DEFAULT_TRANSFERS;
+            if (Array.isArray(catalogOverride?.hyperlocal) && catalogOverride.hyperlocal.length) {
+                HYPERLOCAL_RIDES.splice(0, HYPERLOCAL_RIDES.length, ...catalogOverride.hyperlocal);
+            }
+            document.getElementById('sightseeing-container').innerHTML = sightseeing.map(s => `<div onclick="setBookingCategory('sightseeing'); bookService('${String(s.name).replace(/'/g, "\\'")}', 'Darjeeling Town')" class="relative h-48 rounded-[2.5rem] overflow-hidden card-shadow tap-scale cursor-pointer bg-slate-200"><img src="${s.img}" alt="${s.name}" class="w-full h-full object-cover"><div class="absolute inset-0 bg-gradient-to-t from-slate-900/90 to-transparent"></div><div class="absolute bottom-6 left-6 right-6 flex justify-between items-end"><div class="text-left"><span class="glass-pill px-3 py-1 rounded-full text-[9px] font-black uppercase text-yellow-700 mb-1 inline-block">${s.sub}${Number(s.price) > 0 ? ` • From ₹${Number(s.price).toLocaleString('en-IN')}` : ''}</span><h3 class="text-white text-xl font-bold">${s.name}</h3></div><div class="w-10 h-10 bg-yellow-brand rounded-full flex items-center justify-center text-black shadow-lg"><i data-lucide="arrow-right" class="w-5 h-5"></i></div></div></div>`).join('');
+            document.getElementById('transfers-container').innerHTML = transfers.map(t => `<div onclick="setBookingCategory('point_to_point'); bookService('${String(t.name).replace(/'/g, "\\'")}', 'Darjeeling Town')" class="bg-white p-6 rounded-[2rem] card-shadow border border-gray-50 flex flex-col items-center text-center gap-2 tap-scale group transition-all cursor-pointer text-blue-600"><div class="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 group-hover:bg-blue-500 group-hover:text-white transition-colors"><i data-lucide="${t.icon}" class="w-8 h-8"></i></div><h3 class="font-bold text-sm text-slate-800 text-center">${t.name}</h3>${Number(t.price) > 0 ? `<span class="text-[10px] font-black text-slate-500">From ₹${Number(t.price).toLocaleString('en-IN')}</span>` : ''}</div>`).join('');
             renderHyperlocalRides();
             lucide.createIcons();
         };
+        window.renderDynamicCatalog = renderLists;
 
         const HYPERLOCAL_RIDES = [
             { name: 'Mall Road & Chowrasta', sub: 'Town center, shops & promenade', dest: 'Mall Road / Chowrasta', cat: 'daily', icon: 'map-pin', bg: 'bg-green-50', text: 'text-green-600' },

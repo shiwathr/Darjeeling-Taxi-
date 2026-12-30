@@ -248,6 +248,7 @@ function clearRouteLine() {
         map.removeLayer(mapState.leafletRouteLayer);
         mapState.leafletRouteLayer = null;
     }
+    if (typeof window.refreshLiveFareEstimate === 'function') window.refreshLiveFareEstimate();
 }
 
 function applyRouteSummary(distanceKm, durationSec) {
@@ -261,6 +262,7 @@ function applyRouteSummary(distanceKm, durationSec) {
         etaEl.textContent = `~${mapState.routeInfo.durationLabel} drive`;
         summaryEl.classList.remove('hidden');
     }
+    if (typeof window.refreshLiveFareEstimate === 'function') window.refreshLiveFareEstimate();
 }
 
 async function fetchAndDrawRoute() {
@@ -732,6 +734,195 @@ function getBookingRouteSummary() {
     return mapState.routeInfo ? { ...mapState.routeInfo } : null;
 }
 
+function getBookingCoords() {
+    return {
+        pickupLat: mapState.pickup ? mapState.pickup.lat : null,
+        pickupLng: mapState.pickup ? mapState.pickup.lng : null,
+        dropLat: mapState.drop ? mapState.drop.lat : null,
+        dropLng: mapState.drop ? mapState.drop.lng : null
+    };
+}
+
+const trackingState = {
+    map: null,
+    engine: null,
+    pickupMarker: null,
+    dropMarker: null,
+    driverMarker: null,
+    routeLayer: null,
+    fittedOnce: false,
+    lastRouteKey: ''
+};
+
+async function drawTrackingRoute(fromCoords, toCoords) {
+    if (!trackingState.map || !fromCoords || !toCoords) return;
+    const key = `${fromCoords.lat.toFixed(3)},${fromCoords.lng.toFixed(3)}->${toCoords.lat.toFixed(3)},${toCoords.lng.toFixed(3)}`;
+    if (key === trackingState.lastRouteKey) return;
+    trackingState.lastRouteKey = key;
+
+    try {
+        let coords = null;
+        if (mapState.engine === 'mapbox' && mapState.token) {
+            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${fromCoords.lng},${fromCoords.lat};${toCoords.lng},${toCoords.lat}?geometries=geojson&access_token=${encodeURIComponent(mapState.token)}`;
+            const res = await fetch(url);
+            if (res.ok) {
+                const json = await res.json();
+                coords = json.routes?.[0]?.geometry?.coordinates || null;
+            }
+        } else {
+            const url = `https://router.project-osrm.org/route/v1/driving/${fromCoords.lng},${fromCoords.lat};${toCoords.lng},${toCoords.lat}?overview=full&geometries=geojson`;
+            const res = await fetch(url);
+            if (res.ok) {
+                const json = await res.json();
+                coords = json.routes?.[0]?.geometry?.coordinates || null;
+            }
+        }
+        if (!coords || coords.length < 2) return;
+
+        if (trackingState.engine === 'mapbox') {
+            const geojson = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+            if (trackingState.map.getSource('trk-route')) {
+                trackingState.map.getSource('trk-route').setData(geojson);
+            } else {
+                trackingState.map.addSource('trk-route', { type: 'geojson', data: geojson });
+                trackingState.map.addLayer({
+                    id: 'trk-route-line',
+                    type: 'line',
+                    source: 'trk-route',
+                    layout: { 'line-join': 'round', 'line-cap': 'round' },
+                    paint: { 'line-color': '#0f172a', 'line-width': 4 }
+                });
+            }
+        } else if (trackingState.engine === 'leaflet' && window.L) {
+            if (trackingState.routeLayer) trackingState.map.removeLayer(trackingState.routeLayer);
+            const latLngs = coords.map(([lng, lat]) => [lat, lng]);
+            trackingState.routeLayer = window.L.polyline(latLngs, { color: '#0f172a', weight: 4, opacity: 0.85 }).addTo(trackingState.map);
+        }
+    } catch {
+        // Silently keep markers visible even if routing service is busy
+    }
+}
+
+function makeCabPinHtml(heading) {
+    const rot = Number.isFinite(Number(heading)) ? `transform:rotate(${Number(heading)}deg);` : '';
+    return `<div style="
+        width:36px; height:36px; border-radius:9999px;
+        background:#FFC801; border:3px solid #0f172a;
+        box-shadow:0 8px 18px rgba(15,23,42,0.45);
+        display:flex; align-items:center; justify-content:center;
+        font-size:17px; ${rot}
+    ">🚕</div>`;
+}
+
+function updateTrackingMap({ pickupLat, pickupLng, dropLat, dropLng, driverLat, driverLng, driverHeading, status }) {
+    const wrap = document.getElementById('tracking-map-wrap');
+    const el = document.getElementById('tracking-map');
+    if (!wrap || !el) return;
+
+    const hasPickup = Number.isFinite(Number(pickupLat)) && Number.isFinite(Number(pickupLng));
+    const hasDrop = Number.isFinite(Number(dropLat)) && Number.isFinite(Number(dropLng));
+    const hasDriver = Number.isFinite(Number(driverLat)) && Number.isFinite(Number(driverLng));
+    if (!hasPickup && !hasDrop && !hasDriver) {
+        wrap.classList.add('hidden');
+        return;
+    }
+    wrap.classList.remove('hidden');
+
+    const engine = (mapState.engine === 'mapbox' && window.mapboxgl) ? 'mapbox' : (window.L ? 'leaflet' : null);
+    if (!engine) return;
+
+    const center = hasDriver
+        ? [Number(driverLng), Number(driverLat)]
+        : (hasPickup ? [Number(pickupLng), Number(pickupLat)] : DARJEELING_CENTER);
+
+    if (!trackingState.map || el.dataset.ready !== '1') {
+        el.innerHTML = '';
+        trackingState.engine = engine;
+        trackingState.fittedOnce = false;
+        trackingState.lastRouteKey = '';
+        if (engine === 'mapbox') {
+            trackingState.map = new window.mapboxgl.Map({
+                container: el,
+                style: 'mapbox://styles/mapbox/streets-v12',
+                center,
+                zoom: 13
+            });
+        } else {
+            trackingState.map = window.L.map(el, { zoomControl: false }).setView([center[1], center[0]], 13);
+            window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                attribution: '© OpenStreetMap'
+            }).addTo(trackingState.map);
+        }
+        el.dataset.ready = '1';
+        setTimeout(() => {
+            if (engine === 'mapbox') trackingState.map?.resize();
+            else trackingState.map?.invalidateSize();
+        }, 120);
+    }
+
+    const setOrMoveMarker = (key, lat, lng, html, size = 28) => {
+        if (trackingState.engine === 'mapbox') {
+            if (!trackingState[key]) {
+                const holder = document.createElement('div');
+                holder.innerHTML = html;
+                trackingState[key] = new window.mapboxgl.Marker({ element: holder.firstElementChild })
+                    .setLngLat([lng, lat])
+                    .addTo(trackingState.map);
+            } else {
+                trackingState[key].setLngLat([lng, lat]);
+            }
+        } else if (window.L) {
+            const icon = window.L.divIcon({ className: '', html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+            if (!trackingState[key]) {
+                trackingState[key] = window.L.marker([lat, lng], { icon }).addTo(trackingState.map);
+            } else {
+                trackingState[key].setLatLng([lat, lng]);
+                trackingState[key].setIcon(icon);
+            }
+        }
+    };
+
+    const points = [];
+    if (hasPickup) {
+        setOrMoveMarker('pickupMarker', Number(pickupLat), Number(pickupLng), makePinHtml('#16a34a', 'P'));
+        points.push([Number(pickupLat), Number(pickupLng)]);
+    }
+    if (hasDrop) {
+        setOrMoveMarker('dropMarker', Number(dropLat), Number(dropLng), makePinHtml('#dc2626', 'D'));
+        points.push([Number(dropLat), Number(dropLng)]);
+    }
+    if (hasDriver) {
+        setOrMoveMarker('driverMarker', Number(driverLat), Number(driverLng), makeCabPinHtml(driverHeading), 36);
+        points.push([Number(driverLat), Number(driverLng)]);
+    }
+
+    if (!trackingState.fittedOnce && points.length > 0) {
+        trackingState.fittedOnce = true;
+        if (points.length >= 2) {
+            if (trackingState.engine === 'mapbox') {
+                const bounds = new window.mapboxgl.LngLatBounds();
+                points.forEach(([la, ln]) => bounds.extend([ln, la]));
+                trackingState.map.fitBounds(bounds, { padding: 48, maxZoom: 15 });
+            } else {
+                trackingState.map.fitBounds(points, { padding: [36, 36], maxZoom: 15 });
+            }
+        } else if (trackingState.engine === 'mapbox') {
+            trackingState.map.setCenter([points[0][1], points[0][0]]);
+        } else {
+            trackingState.map.setView(points[0], 14);
+        }
+    }
+
+    if (hasDriver && status === 'in_progress' && hasDrop) {
+        drawTrackingRoute({ lat: Number(driverLat), lng: Number(driverLng) }, { lat: Number(dropLat), lng: Number(dropLng) });
+    } else if (hasDriver && hasPickup) {
+        drawTrackingRoute({ lat: Number(driverLat), lng: Number(driverLng) }, { lat: Number(pickupLat), lng: Number(pickupLng) });
+    } else if (hasPickup && hasDrop) {
+        drawTrackingRoute({ lat: Number(pickupLat), lng: Number(pickupLng) }, { lat: Number(dropLat), lng: Number(dropLng) });
+    }
+}
+
 function showMapPendingNotices() {
     ['booking-map-pending', 'stands-map-pending', 'help-office-map-pending'].forEach((id) => {
         const el = document.getElementById(id);
@@ -779,6 +970,8 @@ window.pickStandForBooking = pickStandForBooking;
 window.syncMapFromBookingInputs = syncMapFromBookingInputs;
 window.refreshMapsOnPageChange = refreshMapsOnPageChange;
 window.getBookingRouteSummary = getBookingRouteSummary;
+window.getBookingCoords = getBookingCoords;
+window.updateTrackingMap = updateTrackingMap;
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initMapbox);

@@ -325,6 +325,7 @@
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         <h3 class="text-lg font-black text-slate-900 truncate">${escapeHtml(d.name)}</h3>
                                         <i data-lucide="badge-check" class="w-4 h-4 text-green-600 shrink-0" title="Verified"></i>
+                                        ${d.availability === 'busy' ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black uppercase">Busy</span>` : (d.availability === 'offline' ? `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[9px] font-black uppercase">Offline</span>` : `<span class="px-2 py-0.5 rounded-full bg-green-100 text-green-800 text-[9px] font-black uppercase">Available</span>`)}
                                         ${d.username ? `<span class="text-xs font-bold text-slate-400 truncate">@${escapeHtml(d.username)}</span>` : ''}
                                     </div>
                                     <p class="text-xs font-semibold text-slate-500 mt-0.5 truncate">${escapeHtml(d.vehicleType)}${d.model ? ` • ${escapeHtml(d.model)}` : ''}</p>

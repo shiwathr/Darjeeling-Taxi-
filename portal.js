@@ -48,6 +48,7 @@ const TRIP_STATUSES = [
     { value: 'open', label: 'Open' },
     { value: 'assigned', label: 'Assigned' },
     { value: 'accepted', label: 'Accepted' },
+    { value: 'driver_arriving', label: 'Driver Arriving' },
     { value: 'in_progress', label: 'In Progress' },
     { value: 'completed', label: 'Completed' },
     { value: 'cancelled', label: 'Cancelled' }
@@ -66,6 +67,8 @@ const state = {
     user: null,
     driverProfile: null,
     driverTrips: [],
+    driverDocuments: [],
+    pendingDocUpload: null,
     driverSummary: { tripsCompleted: 0, activeTrips: 0, totalEarnings: 0, reviewCount: 0, avgRating: 0, reviews: [] },
     driverTab: 'overview',
     varaAvailable: [],
@@ -81,6 +84,8 @@ const state = {
     allReviews: [],
     allActivities: [],
     adminStats: {},
+    pricing: null,
+    catalog: null,
     settings: {
         bookingWhatsAppMode: 'company',
         companyWhatsApp: WHATSAPP_NUMBER,
@@ -323,8 +328,15 @@ function statusBadgeMeta(status) {
 
 function bookingBadgeMeta(status) {
     switch (status) {
-        case 'accepted': return { label: 'Accepted', cls: 'bg-blue-100 text-blue-800' };
+        case 'open_bhara': return { label: 'Open Bhara', cls: 'bg-yellow-brand/30 text-yellow-900' };
+        case 'confirmed': return { label: 'Confirmed', cls: 'bg-blue-100 text-blue-800' };
+        case 'accepted': return { label: 'Accepted', cls: 'bg-indigo-100 text-indigo-800' };
+        case 'assigned': return { label: 'Assigned', cls: 'bg-sky-100 text-sky-800' };
+        case 'driver_arriving': return { label: 'Arriving', cls: 'bg-purple-100 text-purple-800' };
+        case 'in_progress': return { label: 'In Progress', cls: 'bg-amber-100 text-amber-800' };
         case 'converted': return { label: 'Trip Created', cls: 'bg-green-100 text-green-800' };
+        case 'completed': return { label: 'Completed', cls: 'bg-green-100 text-green-800' };
+        case 'cancelled': return { label: 'Cancelled', cls: 'bg-red-100 text-red-800' };
         case 'rejected': return { label: 'Rejected', cls: 'bg-red-100 text-red-800' };
         default: return { label: 'Pending', cls: 'bg-amber-100 text-amber-800' };
     }
@@ -335,10 +347,19 @@ function tripStatusBadge(status) {
         case 'open': return { label: 'Open', cls: 'bg-slate-100 text-slate-700' };
         case 'assigned': return { label: 'Assigned', cls: 'bg-blue-100 text-blue-800' };
         case 'accepted': return { label: 'Accepted', cls: 'bg-indigo-100 text-indigo-800' };
+        case 'driver_arriving': return { label: 'Driver Arriving', cls: 'bg-purple-100 text-purple-800' };
         case 'in_progress': return { label: 'In Progress', cls: 'bg-amber-100 text-amber-800' };
         case 'completed': return { label: 'Completed', cls: 'bg-green-100 text-green-800' };
         case 'cancelled': return { label: 'Cancelled', cls: 'bg-red-100 text-red-800' };
         default: return { label: status || 'Open', cls: 'bg-slate-100 text-slate-700' };
+    }
+}
+
+function availabilityBadgeMeta(avail) {
+    switch (avail) {
+        case 'busy': return { label: 'Busy / On Trip', cls: 'bg-amber-100 text-amber-800' };
+        case 'offline': return { label: 'Offline', cls: 'bg-slate-200 text-slate-600' };
+        default: return { label: 'Available', cls: 'bg-green-100 text-green-800' };
     }
 }
 
@@ -798,6 +819,10 @@ function populateDriverForm(profile, user) {
         set('drv-base', profile.base || '');
         set('drv-languages', profile.languages || '');
         set('drv-bio', profile.bio || '');
+        set('drv-capacity', profile.vehicleCapacity || '');
+        set('drv-rc-expiry', profile.rcExpiry || '');
+        set('drv-insurance-expiry', profile.insuranceExpiry || '');
+        set('drv-permit-expiry', profile.permitExpiry || '');
         renderPhotoPreview('drv', profile.photoUrl || '', profile.name || 'DP');
         const termsEl = document.getElementById('drv-terms');
         if (termsEl) termsEl.checked = true;
@@ -906,13 +931,79 @@ async function copyDriverProfileLink(profile) {
     }
 }
 
+const seenBharaIds = new Set();
+let varaInitialLoadDone = false;
+
+function playBharaChime() {
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(784, ctx.currentTime);
+        osc.frequency.setValueAtTime(988, ctx.currentTime + 0.14);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.45);
+    } catch { /* autoplay blocked before user gesture */ }
+}
+
+function showVaraAlertBanner(item) {
+    const banner = document.getElementById('vara-alert-banner');
+    if (!banner || !item) return;
+    const distLabel = Number.isFinite(Number(item.distanceFromDriverKm)) ? `${item.distanceFromDriverKm} km away • ` : '';
+    document.getElementById('vara-alert-title').textContent = item.nearby ? 'Nearby Bhara Alert!' : 'New Open Bhara!';
+    document.getElementById('vara-alert-route').textContent = `${item.pickup} → ${item.drop}`;
+    document.getElementById('vara-alert-meta').textContent = `${distLabel}₹${Number(item.fare || 0).toLocaleString('en-IN')} • ${item.tripDate} ${item.tripTime}`;
+    const btn = document.getElementById('vara-alert-claim-btn');
+    if (btn) {
+        btn.onclick = () => {
+            dismissVaraAlert();
+            claimVaraOffer(item.source, item.id);
+        };
+    }
+    banner.classList.remove('hidden');
+    playBharaChime();
+    if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+            new Notification('New Darjeeling Taxi Bhara', {
+                body: `${distLabel}${item.pickup} → ${item.drop} (₹${item.fare || 0})`
+            });
+        } catch { /* ignore */ }
+    }
+}
+
+function dismissVaraAlert() {
+    document.getElementById('vara-alert-banner')?.classList.add('hidden');
+}
+
 async function refreshDriverVara() {
     if (!state.auth?.currentUser) return;
     try {
         const data = await authApi('/api/driver/vara');
         state.varaVerified = Boolean(data.verified);
-        state.varaAvailable = data.availableVara || [];
+        const list = data.availableVara || [];
+        state.varaAvailable = list;
         state.varaMine = data.myOfferedVara || [];
+
+        if (state.varaVerified && state.driverProfile?.availability !== 'offline') {
+            const fresh = list.filter((v) => !v.isMine && !seenBharaIds.has(`${v.source}:${v.id}`));
+            if (varaInitialLoadDone && fresh.length > 0) {
+                const best = fresh.find((v) => v.source === 'booking' && v.nearby)
+                    || fresh.find((v) => v.nearby)
+                    || fresh.find((v) => v.source === 'booking')
+                    || fresh[0];
+                showVaraAlertBanner(best);
+            }
+            list.forEach((v) => seenBharaIds.add(`${v.source}:${v.id}`));
+            varaInitialLoadDone = true;
+        }
+
         renderDriverVaraBoard();
         renderDriverPortalVaraBadges();
     } catch (err) {
@@ -925,6 +1016,7 @@ function renderDriverPortalVaraBadges() {
     const bottomBadge = document.getElementById('bottom-vara-badge');
     const quickSub = document.getElementById('driver-quick-vara-sub');
     const openCount = (state.varaAvailable || []).filter((v) => !v.isMine).length;
+    const nearbyCount = (state.varaAvailable || []).filter((v) => !v.isMine && v.nearby).length;
     if (badge) {
         badge.textContent = String(openCount);
         badge.classList.toggle('hidden', openCount === 0);
@@ -935,8 +1027,8 @@ function renderDriverPortalVaraBadges() {
     }
     if (quickSub) {
         quickSub.textContent = openCount > 0
-            ? `${openCount} open vara ready to claim • or offer extra vara`
-            : 'Claim unassigned vara or offer extra vara';
+            ? `${openCount} open bhara${nearbyCount > 0 ? ` (${nearbyCount} nearby)` : ''} • tap to claim`
+            : 'Claim nearby open bhara or offer extra vara';
     }
 }
 
@@ -949,8 +1041,8 @@ function renderDriverVaraBoard() {
         availEl.innerHTML = `
             <div class="bg-amber-50 border border-amber-200 rounded-[2rem] p-6 text-center space-y-2">
                 <i data-lucide="shield-alert" class="w-8 h-8 text-amber-600 mx-auto"></i>
-                <p class="text-sm font-black text-amber-900">Verification Required for Vara Board</p>
-                <p class="text-xs text-amber-800 leading-relaxed">Once the owner verifies your account, you can claim unassigned vara and offer extra vara to other verified drivers.</p>
+                <p class="text-sm font-black text-amber-900">Verification Required for Open Bhara</p>
+                <p class="text-xs text-amber-800 leading-relaxed">Once the owner verifies your account, you receive nearby open bhara requests and can claim or share extra vara.</p>
             </div>
         `;
         mineEl.innerHTML = '';
@@ -963,24 +1055,36 @@ function renderDriverVaraBoard() {
         availEl.innerHTML = `
             <div class="bg-white rounded-[2rem] border border-gray-100 p-6 text-center card-shadow">
                 <i data-lucide="repeat" class="w-8 h-8 text-slate-300 mx-auto mb-2"></i>
-                <p class="text-sm font-bold text-slate-700">No open vara right now</p>
-                <p class="text-xs text-slate-400 mt-1">Unassigned dispatch trips and extra vara from partners appear here.</p>
+                <p class="text-sm font-bold text-slate-700">No open bhara right now</p>
+                <p class="text-xs text-slate-400 mt-1">New customer ride requests near your location appear here automatically.</p>
             </div>
         `;
     } else {
         availEl.innerHTML = `
             <div class="flex items-center justify-between px-1">
-                <h4 class="text-xs font-black uppercase tracking-wider text-slate-500">Available to Claim (${list.length})</h4>
+                <h4 class="text-xs font-black uppercase tracking-wider text-slate-500">Open Bhara (${list.length}) • Closest First</h4>
             </div>
-        ` + list.map((v) => `
-            <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
+        ` + list.map((v) => {
+            const isBooking = v.source === 'booking';
+            const badgeCls = isBooking
+                ? 'bg-green-100 text-green-800'
+                : (v.source === 'trip' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800');
+            const sourceLabel = isBooking
+                ? `Customer Bhara${v.bookingRef ? ` • ${escapeHtml(v.bookingRef)}` : ''}`
+                : (v.source === 'trip' ? 'Dispatch Vara' : `From ${escapeHtml(v.offeredByName)}`);
+            const distText = Number.isFinite(Number(v.distanceFromDriverKm))
+                ? `${v.distanceFromDriverKm} km away`
+                : '';
+            return `
+            <div class="bg-white rounded-[2rem] border ${v.nearby && isBooking ? 'border-yellow-400 ring-2 ring-yellow-brand/30' : 'border-gray-100'} p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${v.source === 'trip' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}">
-                            ${v.source === 'trip' ? 'Dispatch Vara' : `From ${escapeHtml(v.offeredByName)}`}
-                        </span>
+                        <div class="flex flex-wrap gap-1">
+                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${badgeCls}">${sourceLabel}</span>
+                            ${distText ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${v.nearby ? 'bg-slate-900 text-yellow-brand' : 'bg-slate-100 text-slate-500'}">${v.nearby ? 'Nearby • ' : ''}${escapeHtml(distText)}</span>` : ''}
+                        </div>
                         <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(v.pickup)} → ${escapeHtml(v.drop)}</h4>
-                        <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)}</p>
+                        <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(v.tripDate)} at ${escapeHtml(v.tripTime)}${isBooking ? ` • ${escapeHtml(v.passengers || 2)} pax, ${escapeHtml(v.luggage ?? 1)} bags` : ''}</p>
                     </div>
                     <div class="text-right shrink-0">
                         <p class="text-base font-black text-slate-900">₹${escapeHtml(Number(v.fare || 0).toLocaleString('en-IN'))}</p>
@@ -990,9 +1094,10 @@ function renderDriverVaraBoard() {
                 ${v.notes ? `<p class="text-xs text-slate-600 bg-slate-50 rounded-xl p-3">${escapeHtml(v.notes)}</p>` : ''}
                 ${v.isMine
                     ? `<span class="inline-block px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-wider">Your Open Offer</span>`
-                    : `<button type="button" data-claim-src="${escapeHtml(v.source)}" data-claim-id="${escapeHtml(v.id)}" class="vara-claim-btn w-full py-3 rounded-xl bg-yellow-brand text-black text-xs font-black uppercase tracking-widest tap-scale shadow-md">Claim This Vara</button>`}
+                    : `<button type="button" data-claim-src="${escapeHtml(v.source)}" data-claim-id="${escapeHtml(v.id)}" class="vara-claim-btn w-full py-3 rounded-xl bg-yellow-brand text-black text-xs font-black uppercase tracking-widest tap-scale shadow-md">${isBooking ? 'Claim This Bhara' : 'Claim This Vara'}</button>`}
             </div>
-        `).join('');
+        `;
+        }).join('');
 
         availEl.querySelectorAll('.vara-claim-btn').forEach((btn) => {
             btn.addEventListener('click', () => claimVaraOffer(btn.dataset.claimSrc, btn.dataset.claimId));
@@ -1247,7 +1352,7 @@ function renderDriverPortal() {
     tripsSection.classList.remove('hidden');
     const allMyTrips = sortTripsDesc(state.driverTrips);
     const trips = allMyTrips.filter((t) => {
-        if (state.myTripFilter === 'active') return ['assigned', 'accepted', 'in_progress'].includes(t.status);
+        if (state.myTripFilter === 'active') return ['assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status);
         if (state.myTripFilter === 'completed') return t.status === 'completed';
         return true;
     });
@@ -1265,9 +1370,10 @@ function renderDriverPortal() {
             const tb = tripStatusBadge(t.status);
             const verified = profile.verificationStatus === 'verified';
             const canAccept = verified && t.status === 'assigned';
-            const canStart = verified && t.status === 'accepted';
+            const canArriving = verified && t.status === 'accepted';
+            const canStart = verified && (t.status === 'accepted' || t.status === 'driver_arriving');
             const canComplete = verified && t.status === 'in_progress';
-            const canCancel = verified && t.status === 'assigned';
+            const canCancel = verified && ['assigned', 'accepted', 'driver_arriving'].includes(t.status);
             const guestDigits = String(t.customerPhone || '').replace(/\D/g, '');
             const guestWa = guestDigits.length >= 10 ? `https://wa.me/${guestDigits.length === 10 ? `91${guestDigits}` : guestDigits}` : '';
             return `
@@ -1275,6 +1381,7 @@ function renderDriverPortal() {
                     <div class="flex items-start justify-between gap-2">
                         <div>
                             <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${tb.cls}">${escapeHtml(tb.label)}</span>
+                            ${t.bookingRef ? `<span class="ml-1.5 text-[10px] font-black text-slate-500">${escapeHtml(t.bookingRef)}</span>` : ''}
                             <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(t.pickup)} → ${escapeHtml(t.drop)}</h4>
                             <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(t.tripDate)} at ${escapeHtml(t.tripTime)}</p>
                         </div>
@@ -1292,13 +1399,15 @@ function renderDriverPortal() {
                             </div>
                         ` : ''}
                         ${t.notes ? `<p class="text-slate-600">${escapeHtml(t.notes)}</p>` : ''}
+                        ${t.cancellationReason ? `<p class="text-red-700 font-semibold">Reason: ${escapeHtml(t.cancellationReason)}</p>` : ''}
                     </div>
-                    ${(canAccept || canStart || canComplete || canCancel) ? `
+                    ${(canAccept || canArriving || canStart || canComplete || canCancel) ? `
                         <div class="flex flex-wrap gap-2 pt-1">
                             ${canAccept ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="accepted" class="driver-trip-status-btn flex-1 py-2.5 rounded-xl bg-yellow-brand text-black text-xs font-black uppercase tracking-wider tap-scale">Accept Trip</button>` : ''}
+                            ${canArriving ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="driver_arriving" class="driver-trip-status-btn flex-1 py-2.5 rounded-xl bg-purple-600 text-white text-xs font-black uppercase tracking-wider tap-scale">I'm Arriving</button>` : ''}
                             ${canStart ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="in_progress" class="driver-trip-status-btn flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black uppercase tracking-wider tap-scale">Start Trip</button>` : ''}
                             ${canComplete ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="completed" class="driver-trip-status-btn flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-black uppercase tracking-wider tap-scale">Mark Completed</button>` : ''}
-                            ${canCancel ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="cancelled" class="driver-trip-status-btn px-4 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-bold tap-scale">Decline</button>` : ''}
+                            ${canCancel ? `<button type="button" data-trip-id="${escapeHtml(t.id)}" data-next-status="cancelled" class="driver-trip-status-btn px-4 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-bold tap-scale">${t.status === 'assigned' ? 'Decline' : 'Cancel'}</button>` : ''}
                         </div>
                     ` : ''}
                 </div>
@@ -1310,6 +1419,8 @@ function renderDriverPortal() {
         });
     }
 
+    renderDriverAvailabilityCard();
+    renderDriverDocumentsSection();
     renderDriverVaraBoard();
 
     // Driver's own reviews
@@ -1375,21 +1486,27 @@ function renderAdminConsole() {
     setStat('stat-pending-bookings', state.allBookings.filter((b) => b.status === 'pending').length);
     setStat('stat-pending-drivers', state.allDrivers.filter((d) => d.verificationStatus === 'pending').length);
     setStat('stat-verified-drivers', state.allDrivers.filter((d) => d.verificationStatus === 'verified').length);
-    setStat('stat-active-trips', state.allTrips.filter((t) => ['open', 'assigned', 'accepted', 'in_progress'].includes(t.status)).length);
+    setStat('stat-active-trips', state.allTrips.filter((t) => ['open', 'assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status)).length);
+    const totalRev = state.adminStats?.totalRevenue ?? state.allTrips.filter((t) => t.status === 'completed').reduce((s, t) => s + (Number(t.fare) || 0), 0);
+    setStat('stat-total-revenue', `₹${Number(totalRev).toLocaleString('en-IN')}`);
+    setStat('stat-available-drivers', state.allDrivers.filter((d) => d.verificationStatus === 'verified' && (d.availability || 'available') === 'available').length);
+    setStat('stat-pending-docs', state.adminStats?.pendingDocuments ?? 0);
 
-    ['bookings', 'drivers', 'trips', 'reviews', 'activity'].forEach((tab) => {
+    ['bookings', 'drivers', 'trips', 'pricing', 'reports', 'reviews', 'activity'].forEach((tab) => {
         const btn = document.getElementById(`admin-tab-${tab}`);
         const panel = document.getElementById(`admin-panel-${tab}`);
         const active = state.adminTab === tab;
-        if (btn) btn.className = `flex-1 min-w-[66px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap transition ${active ? 'bg-slate-900 text-yellow-brand shadow-md' : 'text-slate-500'}`;
+        if (btn) btn.className = `flex-1 min-w-[60px] py-2.5 px-2 rounded-2xl text-[10px] font-black uppercase tracking-wide whitespace-nowrap transition ${active ? 'bg-slate-900 text-yellow-brand shadow-md' : 'text-slate-500'}`;
         if (panel) panel.classList.toggle('hidden', !active);
     });
 
     renderAdminWhatsAppToggle();
+    renderAdminHeroMediaControls();
     renderAdminBookingsList();
     renderAdminDriversList();
     renderAdminDriverOptions();
     renderAdminTripsList();
+    renderAdminPricingEditor();
     renderAdminReviewsList();
     renderAdminActivityList();
     refreshIcons();
@@ -1423,10 +1540,15 @@ function renderAdminBookingsList() {
 
     document.querySelectorAll('.admin-bkg-filter').forEach((btn) => {
         const active = btn.dataset.filter === state.bookingFilter;
-        btn.className = `admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition ${active ? 'bg-slate-900 text-yellow-brand' : 'bg-slate-100 text-slate-600'}`;
+        btn.className = `admin-bkg-filter px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition ${active ? 'bg-slate-900 text-yellow-brand' : 'bg-slate-100 text-slate-600'}`;
     });
 
-    const filtered = state.allBookings.filter((b) => state.bookingFilter === 'all' || b.status === state.bookingFilter);
+    const filtered = state.allBookings.filter((b) => {
+        if (state.bookingFilter === 'all') return true;
+        if (state.bookingFilter === 'cancelled') return b.status === 'cancelled' || b.status === 'rejected';
+        if (state.bookingFilter === 'confirmed') return b.status === 'confirmed' || b.status === 'accepted';
+        return b.status === state.bookingFilter;
+    });
     if (filtered.length === 0) {
         container.innerHTML = `<div class="bg-white rounded-[2rem] border border-gray-100 p-6 text-center card-shadow"><i data-lucide="inbox" class="w-8 h-8 text-slate-300 mx-auto mb-2"></i><p class="text-sm font-bold text-slate-700">No bookings here yet</p><p class="text-xs text-slate-400 mt-1">Customer bookings submitted on the home page land here automatically.</p></div>`;
         return;
@@ -1436,13 +1558,15 @@ function renderAdminBookingsList() {
         const meta = bookingBadgeMeta(b.status);
         const waDigits = String(b.customerPhone || '').replace(/\D/g, '');
         const waLink = waDigits.length >= 10 ? `https://wa.me/${waDigits.length === 10 ? `91${waDigits}` : waDigits}` : '';
+        const catLabel = b.category === 'sightseeing' ? 'Sightseeing' : (b.category === 'local' ? 'Local' : 'Point-to-Point');
         return `
             <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                         <span class="inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${meta.cls}">${meta.label}</span>
+                        ${b.bookingRef ? `<span class="ml-1.5 text-[10px] font-black text-slate-600">${escapeHtml(b.bookingRef)}</span>` : ''}
                         <h4 class="text-sm font-black text-slate-900 mt-2">${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</h4>
-                        <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(b.rideDate)} • ${escapeHtml(b.rideTime)}</p>
+                        <p class="text-[11px] font-bold text-slate-500 mt-0.5">${escapeHtml(b.rideDate)} • ${escapeHtml(b.rideTime)} • ${catLabel}</p>
                     </div>
                     <div class="flex gap-1.5 shrink-0">
                         ${b.customerPhone ? `<a href="tel:${escapeHtml(b.customerPhone)}" class="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center tap-scale"><i data-lucide="phone" class="w-4 h-4"></i></a>` : ''}
@@ -1451,13 +1575,16 @@ function renderAdminBookingsList() {
                 </div>
                 <div class="bg-slate-50 rounded-2xl p-3 text-xs space-y-1">
                     <p class="font-bold text-slate-800">Guest: ${escapeHtml(b.customerName)}${b.customerPhone ? ` • ${escapeHtml(b.customerPhone)}` : ''}</p>
+                    <p class="text-[11px] text-slate-600">${b.vehicleType ? `${escapeHtml(b.vehicleType)} • ` : ''}${escapeHtml(b.passengers || 2)} guests • ${escapeHtml(b.luggage ?? 1)} bags${b.estimatedFare ? ` • <strong class="text-slate-900">Est. ₹${escapeHtml(Number(b.estimatedFare).toLocaleString('en-IN'))}</strong>` : ''}</p>
+                    ${b.assignedDriverName ? `<p class="text-[11px] font-bold text-green-700">Driver: ${escapeHtml(b.assignedDriverName)}</p>` : ''}
                     ${b.notes ? `<p class="text-slate-600">${escapeHtml(b.notes)}</p>` : ''}
+                    ${b.cancellationReason ? `<p class="text-red-700 font-semibold">Cancelled (${escapeHtml(b.cancelledBy || 'admin')}): ${escapeHtml(b.cancellationReason)}</p>` : ''}
                     <p class="text-[10px] text-slate-400">${escapeHtml(formatTimestamp(b.createdAt))}</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    ${b.status !== 'converted' ? `<button type="button" data-convert-bkg="${escapeHtml(b.id)}" class="admin-bkg-convert flex-1 py-2.5 px-3 rounded-xl bg-yellow-brand text-black text-[10px] font-black uppercase tracking-wider tap-scale">Convert to Trip</button>` : ''}
-                    ${b.status === 'pending' ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="accepted" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider tap-scale">Accept</button>` : ''}
-                    ${b.status !== 'rejected' && b.status !== 'converted' ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="rejected" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-[10px] font-black uppercase tracking-wider tap-scale">Reject</button>` : ''}
+                    ${!b.tripId && !['cancelled', 'rejected', 'completed'].includes(b.status) ? `<button type="button" data-convert-bkg="${escapeHtml(b.id)}" class="admin-bkg-convert flex-1 py-2.5 px-3 rounded-xl bg-yellow-brand text-black text-[10px] font-black uppercase tracking-wider tap-scale">Assign / Trip</button>` : ''}
+                    ${b.status === 'pending' ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="confirmed" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-black uppercase tracking-wider tap-scale">Confirm</button>` : ''}
+                    ${!['cancelled', 'rejected', 'completed'].includes(b.status) ? `<button type="button" data-status-bkg="${escapeHtml(b.id)}" data-val="cancelled" class="admin-bkg-status px-3 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-[10px] font-black uppercase tracking-wider tap-scale">Cancel</button>` : ''}
                     <button type="button" data-del-bkg="${escapeHtml(b.id)}" class="admin-bkg-del text-[10px] font-bold text-slate-400 hover:text-red-600 px-2 py-1 ml-auto">Delete</button>
                 </div>
             </div>
@@ -1486,6 +1613,8 @@ function renderAdminDriversList() {
 
     container.innerHTML = filtered.map((d) => {
         const meta = statusBadgeMeta(d.verificationStatus);
+        const avail = availabilityBadgeMeta(d.availability);
+        const ds = d.docsSummary || { total: 0, approved: 0, pending: 0, rejected: 0 };
         const services = Array.isArray(d.services) ? d.services.join(', ') : '';
         return `
             <div class="bg-white rounded-[2rem] border border-gray-100 p-5 card-shadow space-y-3">
@@ -1493,9 +1622,12 @@ function renderAdminDriversList() {
                     <div class="flex items-start gap-3 min-w-0">
                         ${driverAvatarHtml(d, 'w-12 h-12 rounded-2xl', 'text-base')}
                         <div class="min-w-0">
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border ${meta.cls}">
-                                <i data-lucide="${meta.icon}" class="w-3 h-3"></i> ${meta.label}
-                            </span>
+                            <div class="flex flex-wrap gap-1">
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${meta.cls}">
+                                    <i data-lucide="${meta.icon}" class="w-3 h-3"></i> ${meta.label}
+                                </span>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${avail.cls}">${avail.label}</span>
+                            </div>
                             <h4 class="text-base font-black text-slate-900 mt-1.5 truncate">${escapeHtml(d.name)}</h4>
                             <p class="text-[11px] text-slate-500 truncate">${d.username ? `<span class="font-bold text-slate-700">@${escapeHtml(d.username)}</span> • ` : ''}${escapeHtml(d.email)}</p>
                         </div>
@@ -1507,10 +1639,10 @@ function renderAdminDriversList() {
                     </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-4 gap-1.5">
                     <div class="bg-slate-50 rounded-xl p-2 text-center">
                         <p class="text-sm font-black text-slate-900">${escapeHtml(d.tripsCompleted || 0)}</p>
-                        <p class="text-[8px] font-black uppercase text-slate-400">Completed</p>
+                        <p class="text-[8px] font-black uppercase text-slate-400">Trips</p>
                     </div>
                     <div class="bg-yellow-50 rounded-xl p-2 text-center">
                         <p class="text-sm font-black text-yellow-700">${d.reviewCount > 0 ? `${escapeHtml(d.avgRating.toFixed(1))}★` : 'New'}</p>
@@ -1520,13 +1652,18 @@ function renderAdminDriversList() {
                         <p class="text-sm font-black text-slate-900">${escapeHtml(d.reviewCount || 0)}</p>
                         <p class="text-[8px] font-black uppercase text-slate-400">Reviews</p>
                     </div>
+                    <button type="button" data-docs-drv="${escapeHtml(d.id)}" data-docs-name="${escapeHtml(d.name)}" class="admin-drv-docs rounded-xl p-2 text-center tap-scale ${ds.pending > 0 ? 'bg-violet-100 text-violet-800 border border-violet-200' : 'bg-slate-50 text-slate-700'}">
+                        <p class="text-sm font-black">${ds.approved}/${ds.total}</p>
+                        <p class="text-[8px] font-black uppercase">${ds.pending > 0 ? `${ds.pending} Due` : 'Docs'}</p>
+                    </button>
                 </div>
 
                 <div class="bg-slate-50 rounded-2xl p-3.5 text-xs space-y-1 text-slate-700">
-                    <p><strong class="text-slate-900">${escapeHtml(d.plate)}</strong> • ${escapeHtml(d.vehicleType)}</p>
+                    <p><strong class="text-slate-900">${escapeHtml(d.plate)}</strong> • ${escapeHtml(d.vehicleType)}${d.vehicleCapacity ? ` (${escapeHtml(d.vehicleCapacity)} seats)` : ''}</p>
                     ${d.model ? `<p>Model: ${escapeHtml(d.model)}</p>` : ''}
                     <p>Phone: +91 ${escapeHtml(d.phone)} • Exp: ${escapeHtml(d.exp)}</p>
                     ${d.license ? `<p>DL: ${escapeHtml(d.license)}</p>` : ''}
+                    ${(d.rcExpiry || d.insuranceExpiry || d.permitExpiry) ? `<p class="text-[11px] text-slate-500">${d.rcExpiry ? `RC: ${escapeHtml(d.rcExpiry)} ` : ''}${d.insuranceExpiry ? `• Ins: ${escapeHtml(d.insuranceExpiry)} ` : ''}${d.permitExpiry ? `• Permit: ${escapeHtml(d.permitExpiry)}` : ''}</p>` : ''}
                     <p>Base: ${escapeHtml(d.base)}</p>
                     ${d.languages ? `<p>Languages: ${escapeHtml(d.languages)}</p>` : ''}
                     ${d.bio ? `<p>Bio: ${escapeHtml(d.bio)}</p>` : ''}
@@ -1545,14 +1682,16 @@ function renderAdminDriversList() {
                 </div>
 
                 <div class="flex items-center justify-between pt-1">
+                    <button type="button" data-docs-drv="${escapeHtml(d.id)}" data-docs-name="${escapeHtml(d.name)}" class="admin-drv-docs text-[10px] font-black uppercase tracking-wider text-violet-700 px-2 py-1">Review Docs</button>
                     ${d.verificationStatus === 'verified' ? `<button type="button" data-view-profile="${escapeHtml(d.id)}" class="admin-drv-profile text-[10px] font-black uppercase tracking-wider text-blue-600 px-2 py-1">View Profile</button>` : '<span></span>'}
-                    <button type="button" data-delete-driver="${escapeHtml(d.id)}" class="admin-drv-del-btn text-[10px] font-bold text-slate-400 hover:text-red-600 px-2 py-1">Remove Driver</button>
+                    <button type="button" data-delete-driver="${escapeHtml(d.id)}" class="admin-drv-del-btn text-[10px] font-bold text-slate-400 hover:text-red-600 px-2 py-1">Remove</button>
                 </div>
             </div>
         `;
     }).join('');
 
     container.querySelectorAll('.admin-drv-edit').forEach((btn) => btn.addEventListener('click', () => openEditDriverModal(btn.dataset.editDrv)));
+    container.querySelectorAll('.admin-drv-docs').forEach((btn) => btn.addEventListener('click', () => openAdminDriverDocs(btn.dataset.docsDrv, btn.dataset.docsName)));
     container.querySelectorAll('.admin-drv-profile').forEach((btn) => btn.addEventListener('click', () => openDriverProfile(btn.dataset.viewProfile)));
     container.querySelectorAll('.admin-drv-status-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1561,7 +1700,7 @@ function renderAdminDriversList() {
             setDriverVerificationStatus(id, btn.dataset.action, noteInput ? noteInput.value.trim() : '');
         });
     });
-    container.querySelectorAll('.admin-drv-del-btn').forEach((btn) => btn.addEventListener('click', () => armAndRunDelete(btn, 'Remove Driver', 'Tap again to remove', () => deleteDriverDoc(btn.dataset.deleteDriver))));
+    container.querySelectorAll('.admin-drv-del-btn').forEach((btn) => btn.addEventListener('click', () => armAndRunDelete(btn, 'Remove', 'Tap again', () => deleteDriverDoc(btn.dataset.deleteDriver))));
 }
 
 function renderAdminDriverOptions() {
@@ -1761,6 +1900,8 @@ function openEditTripModal(tripId) {
     document.getElementById('edit-trip-fare').value = t.fare ?? 0;
     document.getElementById('edit-trip-driver').innerHTML = driverSelectOptionsHtml(t.assignedDriverId || '');
     document.getElementById('edit-trip-status').value = t.status || 'open';
+    const cancelEl = document.getElementById('edit-trip-cancel-reason');
+    if (cancelEl) cancelEl.value = t.cancellationReason || '';
     document.getElementById('edit-trip-notes').value = t.notes || '';
     openAdminModal('admin-edit-trip-modal');
 }
@@ -1769,9 +1910,9 @@ function openConvertBookingModal(bookingId) {
     const b = state.allBookings.find((x) => x.id === bookingId);
     if (!b) return;
     document.getElementById('convert-booking-id').value = b.id;
-    document.getElementById('convert-booking-summary').textContent = `${b.customerName}: ${b.pickup} → ${b.drop} (${b.rideDate} at ${b.rideTime})`;
-    document.getElementById('convert-trip-fare').value = '';
-    document.getElementById('convert-trip-vehicle').value = 'Any Cab';
+    document.getElementById('convert-booking-summary').textContent = `${b.bookingRef ? `[${b.bookingRef}] ` : ''}${b.customerName}: ${b.pickup} → ${b.drop} (${b.rideDate} at ${b.rideTime})`;
+    document.getElementById('convert-trip-fare').value = b.estimatedFare ? String(b.estimatedFare) : '';
+    document.getElementById('convert-trip-vehicle').value = b.vehicleType || 'Any Cab';
     document.getElementById('convert-trip-driver').innerHTML = driverSelectOptionsHtml('');
     openAdminModal('admin-convert-modal');
 }
@@ -1793,6 +1934,8 @@ async function refreshAdminOverview() {
                 applyHeroMedia();
                 renderAdminHeroMediaControls();
             }
+            if (data.pricing) state.pricing = data.pricing;
+            if (data.catalog) state.catalog = data.catalog;
             state.allDrivers = data.drivers || [];
             state.allTrips = data.trips || [];
             state.allBookings = data.bookings || [];
@@ -1953,36 +2096,29 @@ async function submitDriverPortalForm(event) {
     if (services.length === 0) { notify('Select at least one preferred trip type', 'error'); return; }
     if (!terms) { notify('Please confirm your license declaration', 'error'); return; }
 
-    const ref = doc(state.db, 'drivers', user.uid);
+    const vehicleCapacity = Number(document.getElementById('drv-capacity')?.value || 0);
+    const rcExpiry = document.getElementById('drv-rc-expiry')?.value || '';
+    const insuranceExpiry = document.getElementById('drv-insurance-expiry')?.value || '';
+    const permitExpiry = document.getElementById('drv-permit-expiry')?.value || '';
+
     try {
-        if (state.driverProfile) {
-            await updateDoc(ref, {
+        const res = await authApi('/api/driver/profile', {
+            method: 'PUT',
+            body: {
                 name, username, photoUrl, phone, vehicleType, plate, exp,
                 model: model.slice(0, 80),
                 license: license.slice(0, 30),
                 base, languages, bio, services,
-                updatedAt: serverTimestamp()
-            });
-            state.editingDriverProfile = false;
-            notify('Profile updated!');
-        } else {
-            await setDoc(ref, {
-                ownerId: user.uid,
-                email: user.email || '',
-                name, username, photoUrl, phone, vehicleType, plate, exp,
-                model: model.slice(0, 80),
-                license: license.slice(0, 30),
-                base, languages, bio, services,
-                verificationStatus: 'pending',
-                adminNote: '',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-            });
-            notify('Registration submitted! Status: Pending Review');
-        }
-    } catch (err) {
-        handleFirestoreError(err, state.driverProfile ? 'update' : 'create', `drivers/${user.uid}`);
-    }
+                vehicleCapacity, rcExpiry, insuranceExpiry, permitExpiry
+            }
+        });
+        const isUpdate = Boolean(state.driverProfile);
+        state.driverProfile = res.profile || state.driverProfile;
+        state.editingDriverProfile = false;
+        notify(isUpdate ? 'Profile updated!' : 'Registration submitted! Status: Pending Review');
+        renderDriverPortal();
+        loadDriverDocuments();
+    } catch { /* toasted */ }
 }
 
 function sendDriverDocsWhatsApp() {
@@ -2002,16 +2138,31 @@ function sendDriverDocsWhatsApp() {
 }
 
 async function updateTripStatusAsDriver(tripId, nextStatus) {
-    try {
-        await updateDoc(doc(state.db, 'trips', tripId), {
-            status: nextStatus,
-            updatedAt: serverTimestamp()
-        });
-        notify(`Trip marked ${nextStatus.replace('_', ' ')}`);
-        if (nextStatus === 'completed') refreshDriverSummary();
-    } catch (err) {
-        handleFirestoreError(err, 'update', `trips/${tripId}`);
+    let cancellationReason = '';
+    if (nextStatus === 'cancelled') {
+        const input = window.prompt('Enter reason for declining/cancelling this trip:');
+        if (input === null) return;
+        cancellationReason = input.trim();
+        if (cancellationReason.length < 3) {
+            notify('Please enter a short reason (min 3 characters).', 'error');
+            return;
+        }
     }
+    try {
+        const updated = await authApi(`/api/driver/trips/${encodeURIComponent(tripId)}/status`, {
+            method: 'POST',
+            body: { status: nextStatus, cancellationReason }
+        });
+        state.driverTrips = state.driverTrips.map((t) => (t.id === tripId ? updated : t));
+        if (nextStatus === 'in_progress' || nextStatus === 'driver_arriving') {
+            if (state.driverProfile) state.driverProfile.availability = 'busy';
+        } else if (nextStatus === 'completed') {
+            if (state.driverProfile) state.driverProfile.availability = 'available';
+            refreshDriverSummary();
+        }
+        renderDriverPortal();
+        notify(`Trip marked ${nextStatus.replace('_', ' ')}`);
+    } catch { /* toasted */ }
 }
 
 // --- OWNER ADMIN ACTIONS ---
@@ -2112,6 +2263,7 @@ async function saveAdminTripEdit(event) {
                 fare: Number(document.getElementById('edit-trip-fare').value || 0),
                 assignedDriverId: document.getElementById('edit-trip-driver').value,
                 status: document.getElementById('edit-trip-status').value,
+                cancellationReason: document.getElementById('edit-trip-cancel-reason')?.value.trim() || '',
                 notes: document.getElementById('edit-trip-notes').value.trim()
             }
         });
@@ -2138,8 +2290,14 @@ async function deleteTripDoc(tripId) {
 }
 
 async function updateBookingStatus(bookingId, status) {
+    let cancellationReason = '';
+    if (status === 'cancelled' || status === 'rejected') {
+        const input = window.prompt('Reason for cancelling this booking (optional):', 'Cancelled by dispatch');
+        if (input === null) return;
+        cancellationReason = input.trim();
+    }
     try {
-        await authApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, { method: 'PATCH', body: { status } });
+        await authApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, { method: 'PATCH', body: { status, cancellationReason } });
         notify(`Booking ${status}!`);
         await refreshAdminOverview();
     } catch { /* toasted */ }
@@ -2466,6 +2624,657 @@ async function resetAdminHeroMedia() {
     await saveAdminHeroMedia();
 }
 
+// --- CUSTOMER FARE ESTIMATE, CONFIRMATION, HISTORY & CANCELLATION ---
+let fareTimer = null;
+function refreshLiveFareEstimate() {
+    const amountEl = document.getElementById('booking-fare-amount');
+    const brkEl = document.getElementById('booking-fare-breakdown');
+    if (!amountEl || !brkEl) return;
+    clearTimeout(fareTimer);
+    fareTimer = setTimeout(async () => {
+        const drop = document.getElementById('drop-loc')?.value.trim() || '';
+        const vehicleType = document.getElementById('cust-vehicle')?.value || '';
+        const rideTime = document.getElementById('ride-time')?.value || '09:00';
+        const category = typeof window.getBookingCategory === 'function' ? window.getBookingCategory() : 'point_to_point';
+        const routeInfo = typeof window.getBookingRouteSummary === 'function' ? window.getBookingRouteSummary() : null;
+        try {
+            const res = await fetch('./api/fare-estimate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    category,
+                    vehicleType,
+                    distanceKm: routeInfo ? routeInfo.distanceKm : null,
+                    rideTime,
+                    drop
+                })
+            });
+            if (!res.ok) return;
+            const est = await res.json();
+            amountEl.textContent = est.estimatedFare ? `₹${Number(est.estimatedFare).toLocaleString('en-IN')}` : '—';
+            brkEl.textContent = est.breakdown || 'Select route or package for live estimate';
+        } catch {
+            // Keep existing preview silently
+        }
+    }, 180);
+}
+
+const MY_BOOKINGS_KEY = 'dt_my_bookings_v1';
+function getStoredBookings() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(MY_BOOKINGS_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveStoredBooking(entry) {
+    try {
+        const next = [entry, ...getStoredBookings().filter((x) => x.bookingRef !== entry.bookingRef)].slice(0, 10);
+        localStorage.setItem(MY_BOOKINGS_KEY, JSON.stringify(next));
+    } catch { /* ignore quota */ }
+}
+
+let customerTrackTimer = null;
+let customerFallbackTimer = null;
+let activeTrackingRef = '';
+let activeTrackingPhone = '';
+
+function stopCustomerTrackingPolling() {
+    if (customerTrackTimer) { clearInterval(customerTrackTimer); customerTrackTimer = null; }
+    if (customerFallbackTimer) { clearTimeout(customerFallbackTimer); customerFallbackTimer = null; }
+}
+
+function updateConfirmTrackingUI(b) {
+    const pill = document.getElementById('confirm-status-pill');
+    const drvCard = document.getElementById('confirm-driver-card');
+    const drvAvatar = document.getElementById('confirm-driver-avatar');
+    const drvName = document.getElementById('confirm-driver-name');
+    const drvVeh = document.getElementById('confirm-driver-vehicle');
+    const drvDist = document.getElementById('confirm-driver-distance');
+    const liveLabel = document.getElementById('tracking-live-label');
+    const effectiveStatus = b.trip?.status || b.status || 'open_bhara';
+
+    if (pill) {
+        const labelMap = {
+            open_bhara: 'Broadcasting to Nearby Drivers',
+            pending: 'Finding Driver',
+            confirmed: 'Confirmed • Assigning Driver',
+            assigned: 'Driver Assigned',
+            accepted: 'Driver Accepted & Preparing',
+            driver_arriving: 'Driver Is Arriving!',
+            in_progress: 'Trip In Progress',
+            completed: 'Trip Completed',
+            cancelled: 'Booking Cancelled',
+            rejected: 'Booking Rejected'
+        };
+        const isLive = ['open_bhara', 'accepted', 'driver_arriving', 'in_progress'].includes(effectiveStatus);
+        const dotColor = effectiveStatus === 'completed' ? 'bg-green-400' : (['cancelled', 'rejected'].includes(effectiveStatus) ? 'bg-red-400' : 'bg-yellow-brand animate-pulse');
+        pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span> ${escapeHtml(labelMap[effectiveStatus] || effectiveStatus)}`;
+        if (liveLabel) liveLabel.textContent = isLive ? '● Live' : effectiveStatus.toUpperCase();
+    }
+
+    // Highlight status timeline progress
+    const order = ['open_bhara', 'accepted', 'driver_arriving', 'in_progress', 'completed'];
+    const normIdx = effectiveStatus === 'pending' || effectiveStatus === 'confirmed' || effectiveStatus === 'assigned'
+        ? 0
+        : order.indexOf(effectiveStatus);
+    document.querySelectorAll('#confirm-timeline .trk-step').forEach((el) => {
+        const idx = order.indexOf(el.dataset.step);
+        const active = normIdx >= 0 && idx <= normIdx;
+        el.className = `trk-step text-[8px] font-black uppercase ${active ? 'text-yellow-brand' : 'text-slate-600'}`;
+    });
+
+    // Show driver details once claimed
+    if (drvCard && b.trip?.assignedDriverName) {
+        drvCard.classList.remove('hidden');
+        if (drvName) drvName.textContent = b.trip.assignedDriverName;
+        if (drvVeh) drvVeh.textContent = [b.trip.driverModel || b.trip.vehicleType, b.trip.assignedDriverPlate].filter(Boolean).join(' • ');
+        if (drvAvatar) {
+            drvAvatar.innerHTML = b.trip.driverPhotoUrl && isSafePhotoSrc(b.trip.driverPhotoUrl)
+                ? `<img src="${escapeHtml(b.trip.driverPhotoUrl)}" alt="${escapeHtml(b.trip.assignedDriverName)}" class="w-full h-full object-cover">`
+                : escapeHtml(b.trip.assignedDriverName.slice(0, 2).toUpperCase());
+        }
+        if (drvDist) {
+            drvDist.textContent = Number.isFinite(Number(b.trip.distanceToTargetKm))
+                ? `${b.trip.distanceToTargetKm} km`
+                : (effectiveStatus === 'driver_arriving' ? 'Near' : 'Live');
+        }
+        // Reset WhatsApp fallback highlight since a driver accepted
+        const waBtn = document.getElementById('confirm-whatsapp-link');
+        if (waBtn) {
+            waBtn.classList.remove('bg-green-600', 'ring-2', 'ring-green-400');
+            waBtn.classList.add('bg-white/10');
+        }
+        if (customerFallbackTimer) { clearTimeout(customerFallbackTimer); customerFallbackTimer = null; }
+    } else if (drvCard) {
+        drvCard.classList.add('hidden');
+    }
+
+    if (typeof window.updateTrackingMap === 'function') {
+        window.updateTrackingMap({
+            pickupLat: b.pickupLat,
+            pickupLng: b.pickupLng,
+            dropLat: b.dropLat,
+            dropLng: b.dropLng,
+            driverLat: b.trip?.driverLocation?.lat ?? null,
+            driverLng: b.trip?.driverLocation?.lng ?? null,
+            driverHeading: b.trip?.driverLocation?.heading ?? null,
+            status: effectiveStatus
+        });
+    }
+
+    if (['completed', 'cancelled', 'rejected'].includes(effectiveStatus)) {
+        stopCustomerTrackingPolling();
+    }
+}
+
+async function pollCustomerTrackingOnce() {
+    if (!activeTrackingRef || document.hidden) return;
+    try {
+        const res = await fetch(`./api/bookings/lookup?ref=${encodeURIComponent(activeTrackingRef)}&phone=${encodeURIComponent(activeTrackingPhone)}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.booking) updateConfirmTrackingUI(data.booking);
+    } catch { /* retry next tick */ }
+}
+
+function startCustomerTrackingPolling(ref, phone) {
+    stopCustomerTrackingPolling();
+    activeTrackingRef = ref;
+    activeTrackingPhone = phone || '';
+    customerTrackTimer = setInterval(pollCustomerTrackingOnce, 5000);
+
+    // Highlight Company WhatsApp fallback after 60s if still waiting for a driver
+    customerFallbackTimer = setTimeout(() => {
+        const waBtn = document.getElementById('confirm-whatsapp-link');
+        const lbl = document.getElementById('confirm-fallback-label');
+        if (waBtn) {
+            waBtn.classList.remove('bg-white/10');
+            waBtn.classList.add('bg-green-600', 'ring-2', 'ring-green-400');
+        }
+        if (lbl) lbl.textContent = 'No driver yet? Send to Company WhatsApp';
+    }, 60000);
+}
+
+function showBookingConfirmation({ bookingRef, customerPhone, pickup, drop, pickupLat, pickupLng, dropLat, dropLng, rideDate, rideTime, estimatedFare, whatsappUrl }) {
+    const card = document.getElementById('booking-confirm-card');
+    if (!card) return;
+    document.getElementById('confirm-booking-ref').textContent = bookingRef;
+    document.getElementById('confirm-booking-meta').textContent = `${pickup} → ${drop} • ${rideDate} at ${rideTime}${estimatedFare ? ` • Confirmed Fare ₹${Number(estimatedFare).toLocaleString('en-IN')}` : ''}`;
+    const waLink = document.getElementById('confirm-whatsapp-link');
+    const waLbl = document.getElementById('confirm-fallback-label');
+    if (waLink) {
+        waLink.href = whatsappUrl;
+        waLink.classList.remove('bg-green-600', 'ring-2', 'ring-green-400');
+        waLink.classList.add('bg-white/10');
+    }
+    if (waLbl) waLbl.textContent = 'Fallback: Message Company WhatsApp';
+    card.classList.remove('hidden');
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    updateConfirmTrackingUI({
+        status: 'open_bhara',
+        pickupLat, pickupLng, dropLat, dropLng,
+        trip: null
+    });
+    startCustomerTrackingPolling(bookingRef, customerPhone || '');
+    saveStoredBooking({ bookingRef, phone: customerPhone || '', pickup, drop, rideDate, rideTime, estimatedFare: estimatedFare || null });
+    renderMyBookingsHistory();
+    refreshIcons();
+}
+
+function copyBookingRef() {
+    const ref = document.getElementById('confirm-booking-ref')?.textContent?.trim();
+    if (!ref) return;
+    navigator.clipboard?.writeText(ref).then(() => notify(`Copied ${ref}`)).catch(() => notify(ref));
+}
+
+function renderMyBookingsHistory() {
+    const wrap = document.getElementById('my-bookings-history');
+    const list = document.getElementById('my-bookings-list');
+    if (!wrap || !list) return;
+    const items = getStoredBookings();
+    if (items.length === 0) {
+        wrap.classList.add('hidden');
+        return;
+    }
+    wrap.classList.remove('hidden');
+    list.innerHTML = items.map((b) => `
+        <button type="button" data-ref="${escapeHtml(b.bookingRef)}" data-phone="${escapeHtml(b.phone || '')}" class="my-bkg-item w-full text-left bg-slate-50 hover:bg-slate-100 border border-slate-200/70 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
+            <div class="min-w-0">
+                <p class="text-xs font-black text-slate-900 truncate">${escapeHtml(b.bookingRef)} • ${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</p>
+                <p class="text-[10px] font-semibold text-slate-500">${escapeHtml(b.rideDate)} ${escapeHtml(b.rideTime)}</p>
+            </div>
+            <span class="text-[10px] font-black uppercase text-blue-600 shrink-0">Track</span>
+        </button>
+    `).join('');
+    list.querySelectorAll('.my-bkg-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const refEl = document.getElementById('lookup-ref');
+            const phEl = document.getElementById('lookup-phone');
+            if (refEl) refEl.value = btn.dataset.ref;
+            if (phEl && btn.dataset.phone) phEl.value = btn.dataset.phone;
+            trackBookingByRef(btn.dataset.ref, btn.dataset.phone);
+        });
+    });
+}
+
+async function lookupCustomerBooking(event) {
+    event.preventDefault();
+    const ref = document.getElementById('lookup-ref')?.value.trim().toUpperCase() || '';
+    const phone = document.getElementById('lookup-phone')?.value.trim() || '';
+    await trackBookingByRef(ref, phone);
+}
+
+async function trackBookingByRef(refCode, phoneOverride) {
+    const resultEl = document.getElementById('lookup-result');
+    if (!resultEl) return;
+    const ref = String(refCode || '').trim().toUpperCase();
+    const phone = phoneOverride !== undefined ? phoneOverride : (document.getElementById('lookup-phone')?.value.trim() || '');
+    if (!ref) { notify('Enter your booking reference (e.g. DT-AB12CD)', 'error'); return; }
+    const section = document.getElementById('customer-lookup-section');
+    const refEl = document.getElementById('lookup-ref');
+    if (refEl) refEl.value = ref;
+    resultEl.classList.remove('hidden');
+    resultEl.innerHTML = `<p class="text-xs text-slate-500 font-semibold py-2">Checking booking status…</p>`;
+    try {
+        const res = await fetch(`./api/bookings/lookup?ref=${encodeURIComponent(ref)}&phone=${encodeURIComponent(phone)}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            resultEl.innerHTML = `<div class="bg-red-50 border border-red-200 rounded-2xl p-4 text-xs font-bold text-red-700">${escapeHtml(data.error || 'Booking not found.')}</div>`;
+            return;
+        }
+        const b = data.booking;
+        const meta = bookingBadgeMeta(b.trip?.status || b.status);
+        const canCancel = !['in_progress', 'completed', 'cancelled', 'rejected'].includes(b.trip?.status || b.status);
+        resultEl.innerHTML = `
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-black text-slate-900">${escapeHtml(b.bookingRef)}</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${meta.cls}">${escapeHtml(meta.label)}</span>
+                </div>
+                <p class="font-bold text-slate-800">${escapeHtml(b.pickup)} → ${escapeHtml(b.drop)}</p>
+                <p class="text-slate-500">${escapeHtml(b.rideDate)} at ${escapeHtml(b.rideTime)} • ${escapeHtml(b.passengers)} guests • ${escapeHtml(b.luggage)} bags</p>
+                ${(b.trip?.fare || b.estimatedFare) ? `<p class="font-black text-slate-900">${b.trip?.fare ? 'Confirmed Fare' : 'Estimated Fare'}: ₹${escapeHtml(Number(b.trip?.fare || b.estimatedFare).toLocaleString('en-IN'))}</p>` : ''}
+                ${b.trip?.assignedDriverName ? `<p class="font-bold text-green-700">Assigned Driver: ${escapeHtml(b.trip.assignedDriverName)}${b.trip.assignedDriverPlate ? ` (${escapeHtml(b.trip.assignedDriverPlate)})` : ''}</p>` : ''}
+                ${b.cancellationReason ? `<p class="text-red-700 font-semibold">Cancelled: ${escapeHtml(b.cancellationReason)}</p>` : ''}
+                ${canCancel ? `<button type="button" onclick="cancelCustomerBooking('${escapeHtml(b.bookingRef)}')" class="w-full py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[10px] font-black uppercase tracking-wider tap-scale">Cancel Booking</button>` : ''}
+            </div>
+        `;
+        const card = document.getElementById('booking-confirm-card');
+        if (card) {
+            document.getElementById('confirm-booking-ref').textContent = b.bookingRef;
+            document.getElementById('confirm-booking-meta').textContent = `${b.pickup} → ${b.drop} • ${b.rideDate} at ${b.rideTime}${b.estimatedFare ? ` • Fare ₹${Number(b.estimatedFare).toLocaleString('en-IN')}` : ''}`;
+            const waLink = document.getElementById('confirm-whatsapp-link');
+            if (waLink) {
+                const msg = `*TAXI BOOKING (FALLBACK)*\n🔖 Ref: ${b.bookingRef}\n📍 Pickup: ${b.pickup}\n🏁 Drop: ${b.drop}\n📅 Date: ${b.rideDate} ${b.rideTime}`;
+                waLink.href = `https://wa.me/${b.fallbackWhatsApp || WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+            }
+            card.classList.remove('hidden');
+            updateConfirmTrackingUI(b);
+            if (!['completed', 'cancelled', 'rejected'].includes(b.trip?.status || b.status)) {
+                startCustomerTrackingPolling(b.bookingRef, phone);
+            }
+        }
+        section?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch {
+        resultEl.innerHTML = `<div class="bg-red-50 border border-red-200 rounded-2xl p-4 text-xs font-bold text-red-700">Could not check status right now.</div>`;
+    }
+}
+
+async function cancelCustomerBooking(refCode) {
+    const reason = window.prompt('Please share a reason for cancelling:', 'Plans changed');
+    if (reason === null) return;
+    const phone = document.getElementById('lookup-phone')?.value.trim() || '';
+    try {
+        const res = await fetch(`./api/bookings/${encodeURIComponent(refCode)}/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone, reason: reason.trim() || 'Cancelled by customer' })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            notify(data.error || 'Could not cancel booking.', 'error');
+            return;
+        }
+        notify(`Booking ${refCode} cancelled`);
+        await trackBookingByRef(refCode, phone);
+    } catch {
+        notify('Network error cancelling booking.', 'error');
+    }
+}
+
+// --- DRIVER AVAILABILITY & PRIVATE DOCUMENTS ---
+function renderDriverAvailabilityCard() {
+    const card = document.getElementById('driver-availability-card');
+    const pill = document.getElementById('driver-availability-pill');
+    if (!card || !state.driverProfile) {
+        card?.classList.add('hidden');
+        return;
+    }
+    card.classList.remove('hidden');
+    const current = state.driverProfile.availability || 'available';
+    const meta = availabilityBadgeMeta(current);
+    if (pill) {
+        pill.textContent = meta.label;
+        pill.className = `px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${meta.cls}`;
+    }
+    card.querySelectorAll('.drv-avail-btn').forEach((btn) => {
+        const active = btn.dataset.avail === current;
+        const activeCls = current === 'busy'
+            ? 'bg-amber-500 text-white shadow-sm'
+            : (current === 'offline' ? 'bg-slate-900 text-white shadow-sm' : 'bg-green-600 text-white shadow-sm');
+        btn.className = `drv-avail-btn py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition ${active ? activeCls : 'bg-slate-100 text-slate-600'}`;
+    });
+}
+
+async function setDriverAvailability(availability) {
+    if (!state.driverProfile) return;
+    try {
+        const res = await authApi('/api/driver/availability', { method: 'PATCH', body: { availability } });
+        state.driverProfile.availability = res.availability;
+        renderDriverAvailabilityCard();
+        notify(`Status set to ${availability.toUpperCase()}`);
+    } catch { /* toasted */ }
+}
+
+const DOC_TYPE_LABELS = {
+    dl: 'Driving License (DL)',
+    rc: 'Vehicle RC',
+    permit: 'Tourist / Hill Permit',
+    insurance: 'Insurance Policy',
+    vehicle_photo: 'Cab Front Photo'
+};
+
+async function loadDriverDocuments() {
+    if (!state.user || !document.getElementById('driver-documents-card')) return;
+    try {
+        const res = await authApi('/api/driver/documents');
+        state.driverDocuments = res.documents || [];
+        renderDriverDocumentsSection();
+    } catch { /* ignore */ }
+}
+
+function renderDriverDocumentsSection() {
+    const card = document.getElementById('driver-documents-card');
+    const list = document.getElementById('driver-documents-list');
+    const pill = document.getElementById('driver-docs-count-pill');
+    if (!card || !list) return;
+    if (!state.driverProfile) {
+        card.classList.add('hidden');
+        return;
+    }
+    card.classList.remove('hidden');
+    const docs = state.driverDocuments || [];
+    if (pill) pill.textContent = `${docs.length}/5`;
+    if (docs.length === 0) {
+        list.innerHTML = `<p class="text-[11px] text-slate-400 font-semibold text-center py-2">No documents uploaded yet.</p>`;
+        return;
+    }
+    list.innerHTML = docs.map((d) => {
+        const badgeCls = d.status === 'approved' ? 'bg-green-100 text-green-800' : (d.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800');
+        return `
+            <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <p class="text-xs font-black text-slate-900 truncate">${escapeHtml(DOC_TYPE_LABELS[d.docType] || d.docType)}</p>
+                    <p class="text-[10px] text-slate-500 truncate">${escapeHtml(d.fileName)}</p>
+                    ${d.reviewNote ? `<p class="text-[10px] font-semibold text-amber-800 mt-0.5">${escapeHtml(d.reviewNote)}</p>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${badgeCls}">${escapeHtml(d.status)}</span>
+                    <button type="button" data-del-doc="${escapeHtml(d.id)}" class="drv-doc-del text-[10px] font-bold text-red-600 px-1.5 py-1">Delete</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+    list.querySelectorAll('.drv-doc-del').forEach((btn) => {
+        btn.addEventListener('click', () => deleteDriverDocument(btn.dataset.delDoc));
+    });
+}
+
+function onDriverDocFileSelected(event) {
+    const file = event.target?.files?.[0];
+    const label = document.getElementById('drv-doc-file-label');
+    if (!file) {
+        state.pendingDocUpload = null;
+        if (label) label.textContent = 'Choose JPG, PNG, WebP or PDF (max 400 KB)';
+        return;
+    }
+    if (file.type === 'application/pdf') {
+        if (file.size > 400 * 1024) {
+            notify('PDF must be under 400 KB.', 'error');
+            event.target.value = '';
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            state.pendingDocUpload = { fileName: file.name, mimeType: file.type, dataUrl: String(reader.result || '') };
+            if (label) label.textContent = `Selected: ${file.name}`;
+        };
+        reader.readAsDataURL(file);
+        return;
+    }
+    // Compress images cleanly on client before uploading
+    const img = new Image();
+    const reader = new FileReader();
+    reader.onload = () => {
+        img.onload = () => {
+            const maxDim = 1000;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+            if (dataUrl.length > 540000) {
+                notify('Compressed image is still too large. Choose a smaller photo.', 'error');
+                return;
+            }
+            state.pendingDocUpload = { fileName: file.name, mimeType: 'image/jpeg', dataUrl };
+            if (label) label.textContent = `Ready: ${file.name}`;
+        };
+        img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+}
+
+async function uploadDriverDocument(event) {
+    event.preventDefault();
+    if (!state.pendingDocUpload) {
+        notify('Select a document file first.', 'error');
+        return;
+    }
+    const docType = document.getElementById('drv-doc-type')?.value || 'dl';
+    const btn = document.getElementById('drv-doc-upload-btn');
+    if (btn) btn.disabled = true;
+    try {
+        await authApi('/api/driver/documents', {
+            method: 'POST',
+            body: { docType, ...state.pendingDocUpload }
+        });
+        state.pendingDocUpload = null;
+        const fileEl = document.getElementById('drv-doc-file');
+        const label = document.getElementById('drv-doc-file-label');
+        if (fileEl) fileEl.value = '';
+        if (label) label.textContent = 'Choose JPG, PNG, WebP or PDF (max 400 KB)';
+        notify('Document uploaded for verification!');
+        await loadDriverDocuments();
+    } catch { /* toasted */ }
+    finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function deleteDriverDocument(docId) {
+    try {
+        await authApi(`/api/driver/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+        state.driverDocuments = state.driverDocuments.filter((d) => d.id !== docId);
+        renderDriverDocumentsSection();
+        notify('Document removed');
+    } catch { /* toasted */ }
+}
+
+// --- ADMIN: DRIVER DOCS REVIEW, PRICING, CATALOG & REPORTS ---
+async function openAdminDriverDocs(driverId, driverName) {
+    const nameEl = document.getElementById('admin-docs-driver-name');
+    const listEl = document.getElementById('admin-docs-list');
+    if (nameEl) nameEl.textContent = driverName || driverId;
+    if (listEl) listEl.innerHTML = `<p class="text-xs text-slate-500 font-semibold py-4 text-center">Loading documents…</p>`;
+    openAdminModal('admin-docs-modal');
+    try {
+        const res = await authApi(`/api/admin/drivers/${encodeURIComponent(driverId)}/documents`);
+        const docs = res.documents || [];
+        if (docs.length === 0) {
+            listEl.innerHTML = `<p class="text-xs text-slate-500 font-semibold py-6 text-center">No verification documents uploaded yet.</p>`;
+            return;
+        }
+        listEl.innerHTML = docs.map((d) => {
+            const isPdf = d.mimeType === 'application/pdf';
+            const badgeCls = d.status === 'approved' ? 'bg-green-100 text-green-800' : (d.status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800');
+            return `
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-black text-slate-900">${escapeHtml(DOC_TYPE_LABELS[d.docType] || d.docType)}</p>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${badgeCls}">${escapeHtml(d.status)}</span>
+                    </div>
+                    ${isPdf
+                        ? `<a href="${escapeHtml(d.dataUrl)}" download="${escapeHtml(d.fileName)}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-blue-700">Download PDF (${escapeHtml(d.fileName)})</a>`
+                        : `<img src="${escapeHtml(d.dataUrl)}" alt="${escapeHtml(d.docType)}" class="w-full max-h-56 object-contain rounded-xl bg-slate-900">`}
+                    <input type="text" data-doc-note="${escapeHtml(d.id)}" value="${escapeHtml(d.reviewNote || '')}" placeholder="Reviewer note (optional)" class="form-input w-full px-3 py-2 rounded-xl text-xs font-semibold outline-none">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="reviewAdminDocument('${escapeHtml(d.id)}', 'approved', '${escapeHtml(driverId)}', '${escapeHtml(driverName)}')" class="py-2 rounded-xl bg-green-600 text-white text-[10px] font-black uppercase tracking-wider tap-scale">Approve</button>
+                        <button type="button" onclick="reviewAdminDocument('${escapeHtml(d.id)}', 'rejected', '${escapeHtml(driverId)}', '${escapeHtml(driverName)}')" class="py-2 rounded-xl bg-red-600 text-white text-[10px] font-black uppercase tracking-wider tap-scale">Reject</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    } catch {
+        listEl.innerHTML = `<p class="text-xs text-red-700 font-semibold py-4 text-center">Could not load documents.</p>`;
+    }
+}
+
+async function reviewAdminDocument(docId, status, driverId, driverName) {
+    const noteEl = document.querySelector(`[data-doc-note="${CSS.escape(docId)}"]`);
+    const reviewNote = noteEl ? noteEl.value.trim() : '';
+    try {
+        await authApi(`/api/admin/documents/${encodeURIComponent(docId)}`, {
+            method: 'PATCH',
+            body: { status, reviewNote }
+        });
+        notify(`Document ${status}`);
+        await Promise.all([refreshAdminOverview(), openAdminDriverDocs(driverId, driverName)]);
+    } catch { /* toasted */ }
+}
+
+function renderAdminPricingEditor() {
+    const p = state.pricing;
+    if (!p) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+    set('prc-base', p.baseFare ?? 250);
+    set('prc-perkm', p.perKmRate ?? 28);
+    set('prc-min', p.minimumFare ?? 300);
+    set('prc-hill', p.hillSurchargePercent ?? 15);
+    set('prc-night', p.nightSurchargePercent ?? 20);
+
+    const multGrid = document.getElementById('prc-multipliers-grid');
+    if (multGrid && p.vehicleMultipliers && !multGrid.dataset.rendered) {
+        multGrid.dataset.rendered = '1';
+        multGrid.innerHTML = Object.entries(p.vehicleMultipliers).map(([k, v]) => `
+            <div>
+                <label class="block text-[9px] font-black uppercase tracking-wider text-slate-400 px-1 mb-1 truncate">${escapeHtml(k.split('(')[0].trim())} ×</label>
+                <input type="number" step="0.05" min="0.3" max="5" data-mult-key="${escapeHtml(k)}" value="${escapeHtml(v)}" class="prc-mult-input form-input w-full px-3 py-2.5 rounded-xl text-xs font-bold outline-none">
+            </div>
+        `).join('');
+    }
+
+    const catEl = document.getElementById('admin-catalog-editor');
+    const c = state.catalog;
+    if (catEl && c && !catEl.dataset.rendered) {
+        catEl.dataset.rendered = '1';
+        const sectionHtml = (title, key, list) => `
+            <div class="space-y-2">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">${title}</p>
+                ${(list || []).map((item, idx) => `
+                    <div class="flex items-center gap-2">
+                        <span class="flex-1 text-xs font-bold text-slate-700 truncate">${escapeHtml(item.name)}</span>
+                        <input type="number" min="0" max="100000" data-cat-group="${key}" data-cat-idx="${idx}" value="${escapeHtml(item.price || 0)}" class="cat-price-input w-24 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-black text-right outline-none">
+                    </div>
+                `).join('')}
+            </div>
+        `;
+        catEl.innerHTML = [
+            sectionHtml('Sightseeing Packages (₹)', 'sightseeing', c.sightseeing),
+            sectionHtml('Airport / Station Transfers (₹)', 'transfers', c.transfers),
+            sectionHtml('Hyperlocal Rides (₹)', 'hyperlocal', c.hyperlocal)
+        ].join('');
+    }
+}
+
+async function saveAdminPricing(event) {
+    event.preventDefault();
+    const vehicleMultipliers = {};
+    document.querySelectorAll('.prc-mult-input').forEach((inp) => {
+        vehicleMultipliers[inp.dataset.multKey] = Number(inp.value) || 1;
+    });
+    const body = {
+        baseFare: Number(document.getElementById('prc-base')?.value || 0),
+        perKmRate: Number(document.getElementById('prc-perkm')?.value || 0),
+        minimumFare: Number(document.getElementById('prc-min')?.value || 0),
+        hillSurchargePercent: Number(document.getElementById('prc-hill')?.value || 0),
+        nightSurchargePercent: Number(document.getElementById('prc-night')?.value || 0),
+        vehicleMultipliers
+    };
+    try {
+        const res = await authApi('/api/admin/pricing', { method: 'PATCH', body });
+        state.pricing = res;
+        notify('Pricing rules saved!');
+        refreshLiveFareEstimate();
+    } catch { /* toasted */ }
+}
+
+async function saveAdminCatalogPrices() {
+    if (!state.catalog) return;
+    const next = JSON.parse(JSON.stringify(state.catalog));
+    document.querySelectorAll('.cat-price-input').forEach((inp) => {
+        const group = inp.dataset.catGroup;
+        const idx = Number(inp.dataset.catIdx);
+        if (next[group]?.[idx]) next[group][idx].price = Number(inp.value) || 0;
+    });
+    try {
+        const res = await authApi('/api/admin/catalog', { method: 'PUT', body: next });
+        state.catalog = res;
+        if (typeof window.renderDynamicCatalog === 'function') window.renderDynamicCatalog(res);
+        notify('Route prices updated!');
+    } catch { /* toasted */ }
+}
+
+async function downloadAdminReport(entity, format) {
+    try {
+        const token = await state.user.getIdToken();
+        const res = await fetch(`./api/admin/reports/export?entity=${encodeURIComponent(entity)}&format=${encodeURIComponent(format)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+            notify('Could not export report.', 'error');
+            return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `darjeeling-taxi-${entity}-${new Date().toISOString().split('T')[0]}.${format}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        notify(`Downloaded ${entity.toUpperCase()} ${format.toUpperCase()}`);
+    } catch {
+        notify('Report download failed.', 'error');
+    }
+}
+
 // --- EXPOSE HANDLERS ---
 window.signInWithGoogle = signInWithGoogle;
 window.signOutUser = signOutUser;
@@ -2476,6 +3285,9 @@ window.openDriverDashboardTab = openDriverDashboardTab;
 window.syncDriverBottomBarActive = syncDriverBottomBarActive;
 window.refreshDriverVara = refreshDriverVara;
 window.submitDriverVara = submitDriverVara;
+window.setDriverAvailability = setDriverAvailability;
+window.onDriverDocFileSelected = onDriverDocFileSelected;
+window.uploadDriverDocument = uploadDriverDocument;
 window.handleDriverPhotoFile = handleDriverPhotoFile;
 window.clearDriverPhoto = clearDriverPhoto;
 window.sendDriverDocsWhatsApp = sendDriverDocsWhatsApp;
@@ -2483,6 +3295,12 @@ window.setMyTripFilter = setMyTripFilter;
 window.loadPublicDrivers = loadPublicDrivers;
 window.openDriverProfile = openDriverProfile;
 window.resolveHomeBookingWhatsApp = resolveHomeBookingWhatsApp;
+window.refreshLiveFareEstimate = refreshLiveFareEstimate;
+window.showBookingConfirmation = showBookingConfirmation;
+window.copyBookingRef = copyBookingRef;
+window.lookupCustomerBooking = lookupCustomerBooking;
+window.trackBookingByRef = trackBookingByRef;
+window.cancelCustomerBooking = cancelCustomerBooking;
 window.switchAdminTab = switchAdminTab;
 window.setBookingWhatsAppMode = setBookingWhatsAppMode;
 window.selectAdminHeroMediaType = selectAdminHeroMediaType;
@@ -2490,6 +3308,97 @@ window.updateAdminHeroPreview = updateAdminHeroPreview;
 window.saveAdminHeroMedia = saveAdminHeroMedia;
 window.resetAdminHeroMedia = resetAdminHeroMedia;
 window.toggleHeroYouTubeMute = toggleHeroYouTubeMute;
+window.saveAdminPricing = saveAdminPricing;
+window.saveAdminCatalogPrices = saveAdminCatalogPrices;
+window.openAdminDriverDocs = openAdminDriverDocs;
+window.reviewAdminDocument = reviewAdminDocument;
+window.downloadAdminReport = downloadAdminReport;
+// --- DRIVER LIVE GPS STREAMING & PROXIMITY BHARA POLLING ---
+let driverGpsWatchId = null;
+let driverGpsLastSentAt = 0;
+let driverVaraPollTimer = null;
+
+function stopDriverProximityPolling() {
+    if (driverVaraPollTimer) { clearInterval(driverVaraPollTimer); driverVaraPollTimer = null; }
+}
+
+function startDriverProximityPolling() {
+    stopDriverProximityPolling();
+    if (!document.getElementById('driver-vara-available')) return;
+    driverVaraPollTimer = setInterval(() => {
+        if (!document.hidden && state.user && state.driverProfile?.verificationStatus === 'verified') {
+            refreshDriverVara();
+        }
+    }, 8000);
+}
+
+function setDriverGpsUI(active, text) {
+    const statusEl = document.getElementById('driver-gps-status');
+    const btnEl = document.getElementById('driver-gps-toggle-btn');
+    if (statusEl) {
+        statusEl.textContent = text || (active ? 'Live GPS sharing active' : 'GPS off • using base stand for proximity');
+        statusEl.className = `text-[10px] font-bold truncate ${active ? 'text-green-700' : 'text-slate-500'}`;
+    }
+    if (btnEl) {
+        btnEl.textContent = active ? 'Stop GPS' : 'Share GPS';
+        btnEl.className = `shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider tap-scale ${active ? 'bg-green-600 text-white' : 'bg-slate-900 text-yellow-brand'}`;
+    }
+}
+
+async function pushDriverCoords(pos) {
+    const now = Date.now();
+    if (now - driverGpsLastSentAt < 4000) return;
+    driverGpsLastSentAt = now;
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+    const heading = Number.isFinite(pos.coords.heading) ? pos.coords.heading : null;
+    const speed = Number.isFinite(pos.coords.speed) ? pos.coords.speed : null;
+
+    setDriverGpsUI(true, `Live GPS active (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+    try {
+        await authApi('/api/driver/location', { method: 'POST', body: { lat, lng, heading } });
+        const activeTrip = (state.driverTrips || []).find((t) => ['assigned', 'accepted', 'driver_arriving', 'in_progress'].includes(t.status));
+        if (activeTrip) {
+            await authApi(`/api/driver/trips/${encodeURIComponent(activeTrip.id)}/location`, {
+                method: 'POST',
+                body: { lat, lng, heading, speed }
+            });
+        }
+    } catch { /* retry on next GPS fix */ }
+}
+
+function toggleDriverLiveGps() {
+    if (driverGpsWatchId !== null) {
+        navigator.geolocation?.clearWatch(driverGpsWatchId);
+        driverGpsWatchId = null;
+        setDriverGpsUI(false);
+        notify('Live GPS sharing stopped');
+        return;
+    }
+    if (!navigator.geolocation) {
+        notify('GPS is not supported on this device.', 'error');
+        return;
+    }
+    if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+    }
+    driverGpsLastSentAt = 0;
+    setDriverGpsUI(true, 'Locating GPS…');
+    driverGpsWatchId = navigator.geolocation.watchPosition(
+        pushDriverCoords,
+        () => {
+            navigator.geolocation.clearWatch(driverGpsWatchId);
+            driverGpsWatchId = null;
+            setDriverGpsUI(false, 'GPS permission denied • using base stand');
+            notify('Allow location access to share live navigation.', 'error');
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
+    );
+    notify('Live GPS sharing enabled!');
+}
+
+window.toggleDriverLiveGps = toggleDriverLiveGps;
+window.dismissVaraAlert = dismissVaraAlert;
 window.setBookingFilter = setBookingFilter;
 window.setDriverFilter = setDriverFilter;
 window.setTripFilter = setTripFilter;
@@ -2503,6 +3412,20 @@ window.closeAdminModal = closeAdminModal;
 // --- BOOTSTRAP ---
 async function initPortal() {
     loadPublicDrivers();
+    renderMyBookingsHistory();
+    fetch('./api/settings/public', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+            if (!data) return;
+            if (data.pricing) state.pricing = data.pricing;
+            if (data.catalog) {
+                state.catalog = data.catalog;
+                if (typeof window.renderDynamicCatalog === 'function') window.renderDynamicCatalog(data.catalog);
+            }
+            refreshLiveFareEstimate();
+        })
+        .catch(() => {});
+
     try {
         const res = await fetch('./firebase-applet-config.json', { cache: 'no-store' });
         if (!res.ok) throw new Error('Failed to load app configuration');
@@ -2514,6 +3437,16 @@ async function initPortal() {
         onAuthStateChanged(state.auth, (user) => {
             state.user = user;
             attachListenersForUser(user);
+            if (user) {
+                loadDriverDocuments();
+                startDriverProximityPolling();
+            } else {
+                stopDriverProximityPolling();
+                if (driverGpsWatchId !== null) {
+                    navigator.geolocation?.clearWatch(driverGpsWatchId);
+                    driverGpsWatchId = null;
+                }
+            }
         });
     } catch (err) {
         console.error('Portal init error:', err);
